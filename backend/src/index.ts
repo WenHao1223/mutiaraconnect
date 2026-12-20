@@ -29,7 +29,11 @@ app.use((req, res, next) => {
 app.use(
     cors({
         origin(origin, callback) {
-            if (!origin || config.frontendOrigins.includes(origin)) {
+            if (
+                !origin ||
+                config.frontendOrigins.includes(origin) ||
+                config.frontendOriginPatterns.some((p) => p.test(origin))
+            ) {
                 callback(null, true);
                 return;
             }

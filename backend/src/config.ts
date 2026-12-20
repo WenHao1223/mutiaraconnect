@@ -15,14 +15,17 @@ function positiveInt(name: string, fallback: number): number {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-const origins = (process.env.FRONTEND_ORIGIN?.trim() || "http://localhost:5173,http://127.0.0.1:5173")
+const rawOrigins = (process.env.FRONTEND_ORIGIN?.trim() || "http://localhost:5173,http://127.0.0.1:5173")
     .split(",")
-    .map((origin) => origin.trim())
+    .map((o) => o.trim())
     .filter(Boolean);
 
 export const config = {
     port: positiveInt("PORT", 4000),
-    frontendOrigins: origins,
+    frontendOrigins: rawOrigins.filter((o) => !o.startsWith("*")),
+    frontendOriginPatterns: rawOrigins
+        .filter((o) => o.startsWith("*"))
+        .map((o) => new RegExp("^" + o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*") + "$")),
     supabaseUrl: required("SUPABASE_URL").replace(/\/+$/, ""),
     supabaseAnonKey: required("SUPABASE_ANON_KEY"),
     maxDocumentBytes: positiveInt("MAX_DOCUMENT_BYTES", 5 * 1024 * 1024),
