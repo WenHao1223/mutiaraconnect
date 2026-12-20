@@ -15,8 +15,9 @@
 --        27 notifications
 --
 --    This is the demo dataset used by the app, so ids match the mocks exactly. The
---    formal letters are in frontend/src/data/letter-AN-10N.pdf and are uploaded to the
---    "announcement-letters" bucket as AN-10N.pdf (see 8-storage.sql).
+--    formal letters are in frontend/src/data/letters/letter-AN-10N.pdf and are uploaded
+--    to the "announcement-letters" bucket as AN-10N.pdf by database/scripts/upload-letters.js
+--    (bucket and policies: 8-storage.sql).
 --
 --    Logins: see demo-accounts.md. Password for every account: Mutiara@12345
 -- =============================================================================
