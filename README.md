@@ -53,6 +53,16 @@ announcements, road closures, and construction schedules.
    empty in local development to use `/api` through the Vite proxy (`http://localhost:4000`); set it
    to the deployed API base URL (for example `https://api.example.com/api`) in production.
 
+## Deployment
+
+In production, the stack is split across three hosted services that deploy from `main`:
+
+| Layer | Platform | Configuration |
+| --- | --- | --- |
+| Frontend (`frontend/`) | **Vercel** | Static Vite build with SPA rewrite (`frontend/vercel.json`). Set `VITE_API_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`. |
+| Backend API (`backend/`) | **Render** | Node.js Web Service (`npm install --include=dev && npm run build`, start with `npm start`). Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `FRONTEND_ORIGIN`. |
+| Database & Edge Functions (`database/`) | **Supabase** | Hosted PostgreSQL, Auth, Storage, and Edge Functions (`mydigitalid-auth`, `manage-users`) deployed via Supabase CLI (`supabase functions deploy`). |
+
 ## Continuous Integration (Automated Verification)
 
 Every push and pull request targeting `main` or `dev` triggers the GitHub Actions workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) to enforce code quality and build integrity before merging:
