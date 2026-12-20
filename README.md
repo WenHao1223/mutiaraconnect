@@ -10,11 +10,6 @@ The repository is split into two top-level folders:
 - `frontend/` — the React + Vite app (see [Getting started](#getting-started)).
 - `backend/` — reserved for the API server (not yet implemented).
 
-> **Heads up:** the frontend currently runs entirely in the browser with mock data. Accounts,
-> tickets, announcements, and admin changes live in `localStorage` seeded from
-> `frontend/src/data/*.json`. There is no backend yet — see the `@TODO: Replace with Supabase` notes
-> in `frontend/src/lib`.
-
 ## Prerequisites
 
 - **Node.js 20.19+** (or 22.12+) — required by Vite 8.
@@ -49,8 +44,7 @@ npm -v
 
    Then open `.env` and fill in the keys you need (see [Environment variables](#environment-variables)).
    All keys are optional: without `VITE_GOOGLE_MAPS_API_KEY` the map shows a "no API key" hint, and
-   without `VITE_ORS_API_KEY` shop routes are unavailable. The `VITE_ANNOUNCEMENTS_*` variables
-   already have working defaults, so you can leave them blank.
+   without `VITE_ORS_API_KEY` shop routes are unavailable.
 
 4. Start the dev server:
 
@@ -87,15 +81,19 @@ Create `frontend/.env` (copied from `.env.example`). Vite only exposes variables
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `VITE_GOOGLE_MAPS_API_KEY` | No | — | Google Maps JavaScript API key. Powers the map views and the shop location picker. Enable **Maps JavaScript API** and **Geocoding API** for the key at <https://console.cloud.google.com/google/maps-apis>. |
-| `VITE_ANNOUNCEMENTS_STORAGE_KEY` | No | `mutiaraconnect.announcements.v2` | `localStorage` key holding the announcement list. |
-| `VITE_ANNOUNCEMENTS_READ_STORAGE_KEY` | No | `mutiaraconnect.announcements.read` | `localStorage` key tracking which announcements the current user has read. |
 | `VITE_ANNOUNCEMENTS_EVENT` | No | `mutiaraconnect:announcements-changed` | Name of the custom browser event fired when announcements change, so the navbar bell and announcements page refresh in real time. |
 | `VITE_ORS_API_KEY` | No | — | OpenRouteService key (free, <https://openrouteservice.org/dev/#/signup>). Plans driving routes to shops on the map that avoid fully closed roads. Without it the map still works but shows no routes. |
 
-The `VITE_ANNOUNCEMENTS_*` variables are optional overrides: leave them blank to use the defaults in
-the table. Only change them if the existing keys in `localStorage` would otherwise clash.
-
 `.env` is git-ignored — never commit real keys.
+
+## Browser storage
+
+| Storage | Key | Used for |
+| --- | --- | --- |
+| `localStorage` | `mutiaraconnect.theme` | Light/dark theme preference, read before first paint by `frontend/index.html` and managed in `frontend/src/lib/settings/settings.tsx`. |
+| `localStorage` | `sb-<project-ref>-auth-token` (library default, derived from the Supabase URL) | Supabase Auth session (access and refresh tokens), persisted by `@supabase/supabase-js`. |
+| `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary MyDigital ID OAuth state, nonce, redirect URI and return path; removed when the callback completes. |
+| Cookies | — | The app does not set any cookies. |
 
 ## Demo accounts
 
@@ -156,7 +154,7 @@ accounts is stored as a bcrypt hash in `frontend/src/data/users.json`.
 - Import from the source root with the `@/` alias (e.g. `import { PATHS } from "@/routes"`), not
   long relative paths.
 - Add or change URLs in `frontend/src/routes.tsx` only; use the exported `PATHS` everywhere else.
-- Keep mock-data access inside `frontend/src/lib/*`; components should not read `localStorage`
+- Keep browser-storage access inside `frontend/src/lib/*`; components should not read `localStorage`
   directly.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit, and pull request guidelines.

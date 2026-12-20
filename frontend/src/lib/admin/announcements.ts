@@ -1,6 +1,5 @@
 import { readClosureRecords } from "@/lib/admin/closureRecords";
 import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
-import { readJson, writeJson } from "@/lib/admin/store";
 import { mapAnnouncement, type DbAnnouncementFeedRow } from "@/lib/mappers";
 import { closureAnnouncementFields } from "@/lib/road/closureAnnouncement";
 import { assertNoError, supabase } from "@/lib/supabase";
@@ -10,11 +9,8 @@ import type { Announcement } from "@/types/announcement";
  * Supabase-backed announcements service.
  *  - Reads from V_ANNOUNCEMENT_FEED (includes closure_state and signed-in is_read).
  *  - Admin writes go directly to ANNOUNCEMENTS under RLS (triggers stamp author & audit).
- *  - Signed-in read marks live in ANNOUNCEMENT_READS; guest read marks stay browser-only.
+ *  - Signed-in read marks live in ANNOUNCEMENT_READS; guests have no persisted read state.
  */
-const READ_ANNOUNCEMENTS_KEY =
-    (import.meta.env.VITE_ANNOUNCEMENTS_READ_STORAGE_KEY as string | undefined) ??
-    "mutiaraconnect.announcements.read";
 const ANNOUNCEMENTS_EVENT =
     (import.meta.env.VITE_ANNOUNCEMENTS_EVENT as string | undefined) ?? "mutiaraconnect:announcements-changed";
 
@@ -172,23 +168,17 @@ export async function deleteAnnouncement(id: string): Promise<void> {
         .eq("announcement_id", id);
     assertNoError(error, "Could not delete announcement.");
     // Cascades clear announcement_reads and schedule_announcements in Postgres.
-    if (!isSignedInUser) {
-        writeJson(
-            READ_ANNOUNCEMENTS_KEY,
-            readReadAnnouncementIds().filter((readId) => readId !== id),
-        );
-    }
     await Promise.all([loadAnnouncements(), fetchScheduleRecords()]);
 }
 
 /**
  * Read IDs:
  *  - Signed-in users: derived from V_ANNOUNCEMENT_FEED.IS_READ (ANNOUNCEMENT_READS).
- *  - Guests: browser-only localStorage list.
+ *  - Guests: no persisted read marks.
  */
 export function readReadAnnouncementIds(): string[] {
     if (isSignedInUser) return signedInReadIdsCache;
-    return readJson<string[]>(READ_ANNOUNCEMENTS_KEY, []);
+    return [];
 }
 
 export function markAnnouncementRead(id: string): string[] {
@@ -211,12 +201,7 @@ export function markAnnouncementRead(id: string): string[] {
             });
         return signedInReadIdsCache;
     }
-    const current = readJson<string[]>(READ_ANNOUNCEMENTS_KEY, []);
-    if (current.includes(id)) return current;
-    const next = [...current, id];
-    writeJson(READ_ANNOUNCEMENTS_KEY, next);
-    notifyAnnouncementsChanged();
-    return next;
+    return [];
 }
 
 export function markAnnouncementUnread(id: string): string[] {
@@ -236,11 +221,7 @@ export function markAnnouncementUnread(id: string): string[] {
             });
         return signedInReadIdsCache;
     }
-    const current = readJson<string[]>(READ_ANNOUNCEMENTS_KEY, []);
-    const next = current.filter((item) => item !== id);
-    writeJson(READ_ANNOUNCEMENTS_KEY, next);
-    notifyAnnouncementsChanged();
-    return next;
+    return [];
 }
 
 export function markAllAnnouncementsRead(ids?: string[]): string[] {
@@ -269,10 +250,7 @@ export function markAllAnnouncementsRead(ids?: string[]): string[] {
         }
         return merged;
     }
-    const merged = Array.from(new Set([...readJson<string[]>(READ_ANNOUNCEMENTS_KEY, []), ...targetIds]));
-    writeJson(READ_ANNOUNCEMENTS_KEY, merged);
-    notifyAnnouncementsChanged();
-    return merged;
+    return [];
 }
 
 /** Subscribe to any announcement list or read-state updates across components and tabs. */
@@ -283,15 +261,8 @@ export function subscribeAnnouncements(listener: () => void): () => void {
     if (!loaded && !loadingPromise) {
         void loadAnnouncements();
     }
-    const handleStorage = (event: StorageEvent) => {
-        if (!isSignedInUser && (!event.key || event.key === READ_ANNOUNCEMENTS_KEY)) {
-            listener();
-        }
-    };
     window.addEventListener(ANNOUNCEMENTS_EVENT, listener);
-    window.addEventListener("storage", handleStorage);
     return () => {
         window.removeEventListener(ANNOUNCEMENTS_EVENT, listener);
-        window.removeEventListener("storage", handleStorage);
     };
 }

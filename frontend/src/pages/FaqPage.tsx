@@ -189,17 +189,8 @@ const faqs = (): Faq[] => [
     },
 ];
 
-/** "Was this helpful?" votes, kept only in this browser (no backend yet). */
-const HELPFUL_KEY = "mutiaraconnect.faq-helpful";
+/** "Was this helpful?" votes for the current visit. */
 type Vote = "yes" | "no";
-
-function readVotes(): Record<string, Vote> {
-    try {
-        return JSON.parse(localStorage.getItem(HELPFUL_KEY) ?? "{}") as Record<string, Vote>;
-    } catch {
-        return {};
-    }
-}
 
 /** The text with every match of the search highlighted. */
 function highlight(text: string, words: string): ReactNode {
@@ -224,7 +215,7 @@ function highlight(text: string, words: string): ReactNode {
 export default function FaqPage() {
     const [query, setQuery] = useState("");
     const [topic, setTopic] = useState<Topic | "all">("all");
-    const [votes, setVotes] = useState<Record<string, Vote>>(readVotes);
+    const [votes, setVotes] = useState<Record<string, Vote>>({});
 
     const all = faqs();
     const words = query.trim().toLowerCase();
@@ -236,13 +227,7 @@ export default function FaqPage() {
     const filtering = topic !== "all" || !!words;
 
     function vote(question: string, value: Vote) {
-        const next = { ...votes, [question]: value };
-        setVotes(next);
-        try {
-            localStorage.setItem(HELPFUL_KEY, JSON.stringify(next));
-        } catch {
-            /* storage unavailable: the thanks still shows for this visit */
-        }
+        setVotes({ ...votes, [question]: value });
     }
 
     const tiles = [
