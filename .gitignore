@@ -25,4 +25,8 @@ venv.bak/
 .dist/
 .output/
 
+# Draw.io
+*.bkp
+*.dtmp
+
 *.zip
