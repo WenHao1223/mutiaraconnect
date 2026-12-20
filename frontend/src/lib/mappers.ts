@@ -120,9 +120,6 @@ export interface DbLrtLineRow {
     name: string;
     badge: string;
     color: string;
-    length_km: number | string;
-    station_count: number;
-    summary: string;
 }
 
 export function mapLrtLine(row: DbLrtLineRow): LrtLineInfo {
@@ -131,9 +128,6 @@ export function mapLrtLine(row: DbLrtLineRow): LrtLineInfo {
         name: row.name,
         badge: row.badge,
         color: row.color,
-        lengthKm: toNumber(row.length_km),
-        stationCount: row.station_count,
-        summary: row.summary,
     };
 }
 
@@ -245,9 +239,6 @@ export interface DbRoadClosureRow {
     start_at: string;
     end_at: string;
     status: string;
-    created_by: string | null;
-    created_by_label: string;
-    created_at: string;
     state?: string | null;
 }
 
@@ -269,8 +260,6 @@ export function mapRoadClosure(row: DbRoadClosureRow): RoadClosure {
         startAt: row.start_at,
         endAt: row.end_at,
         status: row.status as ClosureStatus,
-        createdBy: row.created_by_label,
-        createdAt: row.created_at,
     };
 }
 
@@ -420,7 +409,6 @@ export interface DbFeedbackRow {
     feedback_id: string;
     category: string;
     message: string;
-    submitted_by: string | null;
     submitted_at: string;
 }
 
@@ -530,13 +518,11 @@ export function mapSupportRequest(row: DbSupportQueueRow): SupportRequest {
 // -----------------------------------------------------------------------------
 export interface DbNotificationRow {
     notification_id: string;
-    recipient_id: string;
     type: string;
     title: string;
     body: string;
     destination: string;
     reference_id: string | null;
-    premise_id: string | null;
     created_at: string;
     read_at: string | null;
 }
@@ -544,14 +530,12 @@ export interface DbNotificationRow {
 export function mapNotification(row: DbNotificationRow): AccountNotification {
     return {
         id: row.notification_id,
-        recipient: row.recipient_id,
         type: row.type as NotificationType,
         title: row.title,
         body: row.body,
         createdAt: row.created_at,
         destination: row.destination as AccountNotification["destination"],
         referenceId: row.reference_id ?? undefined,
-        premiseId: row.premise_id ?? undefined,
     };
 }
 

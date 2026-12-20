@@ -6,8 +6,6 @@ export interface Feedback {
     id: string;
     category: FeedbackCategory;
     message: string;
-    /** Reporter's email when signed in; omitted for anonymous feedback. */
-    submittedByEmail?: string;
     /** ISO 8601 timestamp. */
     submittedAt: string;
 }

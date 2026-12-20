@@ -54,6 +54,4 @@ export interface RoadClosure {
     /** ISO 8601 timestamp the restriction is expected to end. */
     endAt: string;
     status: ClosureStatus;
-    createdBy: string;
-    createdAt: string;
 }

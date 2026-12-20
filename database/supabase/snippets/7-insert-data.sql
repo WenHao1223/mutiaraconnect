@@ -75,11 +75,9 @@ UPDATE PROFILES P
 -- -----------------------------------------------------------------------------
 -- 7.2 LRT NETWORK
 -- -----------------------------------------------------------------------------
-INSERT INTO LRT_LINES (LINE_ID, NAME, BADGE, COLOR, LENGTH_KM, STATION_COUNT, SUMMARY) VALUES
-    ('island_mainline', 'Mutiara Line (Island Corridor)', 'Mutiara Mainline', '#0055b8', 25.0, 19,
-     'Runs north-south along the eastern corridor of Penang Island from Silicon Island to Komtar in George Town.'),
-    ('cross_channel', 'Cross-Channel Alignment (Macallum - Penang Sentral)', 'Cross-Channel Link', '#f59e0b', 4.5, 2,
-     'Branches east from Macallum across the Penang Strait to Penang Sentral on the mainland.');
+INSERT INTO LRT_LINES (LINE_ID, NAME, BADGE, COLOR) VALUES
+    ('island_mainline', 'Mutiara Line (Island Corridor)', 'Mutiara Mainline', '#0055b8'),
+    ('cross_channel', 'Cross-Channel Alignment (Macallum - Penang Sentral)', 'Cross-Channel Link', '#f59e0b');
 
 INSERT INTO LRT_STATIONS (STATION_ID, CODE, NAME, LINE_ID, ZONE, AREA, STRUCTURE_TYPE, STATUS, PROGRESS, CURRENT_PHASE,
                           TARGET_COMPLETION, DESCRIPTION, LANDMARK, FACILITIES, LATITUDE, LONGITUDE, SVG_X, SVG_Y, LABEL_POSITION) VALUES

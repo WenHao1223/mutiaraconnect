@@ -142,7 +142,6 @@ export default function PublicTicketsPage() {
     async function openFeedback(values: FeedbackFormValues) {
         try {
             const feedback = await submitFeedback({
-                email: values.anonymous ? undefined : user?.email,
                 category: values.category,
                 message: values.message,
             });

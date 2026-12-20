@@ -8,15 +8,12 @@ export type NotificationType =
 
 export interface AccountNotification {
     id: string;
-    /** Same normalized account identity used by the existing business/ticket modules. */
-    recipient: string;
     type: NotificationType;
     title: string;
     body: string;
     createdAt: string;
     destination: "tickets" | "application" | "business" | "settings";
     referenceId?: string;
-    premiseId?: string;
     /** Illustrative scenario whose application/support record is not seeded. */
     example?: boolean;
 }

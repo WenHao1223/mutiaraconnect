@@ -43,7 +43,7 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
         const [linesRes, stationsRes] = await Promise.all([
             supabase
                 .from("lrt_lines")
-                .select("line_id, name, badge, color, length_km, station_count, summary")
+                .select("line_id, name, badge, color")
                 .order("line_id", { ascending: true }),
             supabase
                 .from("lrt_stations")

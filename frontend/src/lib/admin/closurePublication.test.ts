@@ -19,8 +19,6 @@ const sampleClosure: RoadClosure = {
     status: "active",
     extent: "partial",
     hours: { from: "23:00", to: "05:00" },
-    createdBy: "Admin",
-    createdAt: "2026-10-30T09:00:00+08:00",
 };
 
 describe("closure publication helpers", () => {

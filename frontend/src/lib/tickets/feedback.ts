@@ -14,7 +14,7 @@ let feedbackCache: Feedback[] = [];
 export async function loadFeedback(): Promise<Feedback[]> {
     const { data, error } = await supabase
         .from("feedback")
-        .select("feedback_id, category, message, submitted_by, submitted_at")
+        .select("feedback_id, category, message, submitted_at")
         .order("submitted_at", { ascending: false });
     assertNoError(error, "Could not load feedback.");
     feedbackCache = ((data ?? []) as DbFeedbackRow[]).map(mapFeedback);
@@ -26,7 +26,6 @@ export function readFeedback(): Feedback[] {
 }
 
 export interface NewFeedbackInput {
-    email?: string;
     category: FeedbackCategory;
     message: string;
 }
@@ -42,7 +41,6 @@ export async function submitFeedback(input: NewFeedbackInput): Promise<Feedback>
         id: id as string,
         category: input.category,
         message: input.message.trim(),
-        submittedByEmail: input.email,
         submittedAt: new Date().toISOString(),
     };
 }

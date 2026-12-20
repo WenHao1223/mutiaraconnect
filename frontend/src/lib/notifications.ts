@@ -35,7 +35,7 @@ export async function loadNotifications(): Promise<AccountNotification[]> {
         }
         const { data, error } = await supabase
             .from("notifications")
-            .select("notification_id, recipient_id, type, title, body, destination, reference_id, premise_id, created_at, read_at")
+            .select("notification_id, type, title, body, destination, reference_id, created_at, read_at")
             .order("created_at", { ascending: false });
         assertNoError(error, "Could not load notifications.");
         const rows = (data ?? []) as DbNotificationRow[];

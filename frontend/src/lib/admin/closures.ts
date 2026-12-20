@@ -82,7 +82,7 @@ async function insertClosureRow(kind: ClosureKind, input: NewClosureInput, actor
             created_by_label: actor?.trim() || "",
         })
         .select(
-            "closure_id, kind, title, road, area, reason, alternative, pedestrian, extent, hours_from, hours_to, path, latitude, longitude, start_at, end_at, status, created_by, created_by_label, created_at",
+            "closure_id, kind, title, road, area, reason, alternative, pedestrian, extent, hours_from, hours_to, path, latitude, longitude, start_at, end_at, status",
         )
         .single();
     assertNoError(error, "Could not publish road closure.");

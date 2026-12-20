@@ -44,7 +44,4 @@ export interface LrtLineInfo {
     name: string;
     badge: string;
     color: string;
-    lengthKm: number;
-    stationCount: number;
-    summary: string;
 }
