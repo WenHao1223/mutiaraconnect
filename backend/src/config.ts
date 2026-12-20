@@ -22,9 +22,9 @@ const rawOrigins = (process.env.FRONTEND_ORIGIN?.trim() || "http://localhost:517
 
 export const config = {
     port: positiveInt("PORT", 4000),
-    frontendOrigins: rawOrigins.filter((o) => !o.startsWith("*")),
+    frontendOrigins: rawOrigins.filter((o) => !o.includes("*")),
     frontendOriginPatterns: rawOrigins
-        .filter((o) => o.startsWith("*"))
+        .filter((o) => o.includes("*"))
         .map((o) => new RegExp("^" + o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*") + "$")),
     supabaseUrl: required("SUPABASE_URL").replace(/\/+$/, ""),
     supabaseAnonKey: required("SUPABASE_ANON_KEY"),
