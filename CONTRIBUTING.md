@@ -8,7 +8,7 @@ By participating, you agree to be respectful and constructive in all project spa
 ## Getting started
 
 The app lives in `frontend/`. Full setup steps (prerequisites, install, dev server, environment
-variables) are in the root [`README.md`](README.md).
+variables) are in [`frontend/README.md`](frontend/README.md).
 
 Quick version:
 
