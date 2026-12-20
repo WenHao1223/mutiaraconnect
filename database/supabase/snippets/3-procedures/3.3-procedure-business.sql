@@ -34,6 +34,10 @@ DECLARE
     V_ROLE TEXT := FN_CURRENT_ROLE();
     V_ID TEXT;
     V_DOC JSONB;
+    V_NAME TEXT;
+    V_PATH TEXT;
+    V_SEEN_PATHS TEXT[] := ARRAY[]::TEXT[];
+    V_DOC_COUNT INT;
 BEGIN
     IF V_ROLE IS NULL THEN
         RAISE EXCEPTION 'Sign in to apply.' USING ERRCODE = '42501';
@@ -66,14 +70,37 @@ BEGIN
        OR P_LATITUDE NOT BETWEEN -90 AND 90 OR P_LONGITUDE NOT BETWEEN -180 AND 180 THEN
         RAISE EXCEPTION 'Pin the premise on the map.' USING ERRCODE = '22023';
     END IF;
-    IF jsonb_typeof(P_DOCUMENTS) <> 'array' OR jsonb_array_length(P_DOCUMENTS) NOT BETWEEN 1 AND 5 THEN
+    IF P_DOCUMENTS IS NULL
+       OR jsonb_typeof(P_DOCUMENTS) IS DISTINCT FROM 'array'
+       OR jsonb_array_length(P_DOCUMENTS) NOT BETWEEN 1 AND 5 THEN
         RAISE EXCEPTION 'Attach between 1 and 5 supporting documents.' USING ERRCODE = '22023';
     END IF;
     FOR V_DOC IN SELECT * FROM jsonb_array_elements(P_DOCUMENTS) LOOP
-        IF COALESCE(V_DOC ->> 'path', '') !~ ('^' || V_USER::TEXT || '/[A-Za-z0-9._-]{1,150}$')
-           OR char_length(COALESCE(V_DOC ->> 'name', '')) NOT BETWEEN 1 AND 150 THEN
+        IF jsonb_typeof(V_DOC) IS DISTINCT FROM 'object'
+           OR jsonb_typeof(V_DOC -> 'name') IS DISTINCT FROM 'string'
+           OR jsonb_typeof(V_DOC -> 'path') IS DISTINCT FROM 'string' THEN
             RAISE EXCEPTION 'Invalid document reference.' USING ERRCODE = '22023';
         END IF;
+
+        V_NAME := btrim(V_DOC ->> 'name');
+        V_PATH := V_DOC ->> 'path';
+
+        IF V_PATH !~ ('^' || V_USER::TEXT || '/[A-Za-z0-9._-]{1,150}$')
+           OR split_part(V_PATH, '/', 2) IN ('.', '..')
+           OR char_length(V_NAME) NOT BETWEEN 1 AND 150 THEN
+            RAISE EXCEPTION 'Invalid document reference.' USING ERRCODE = '22023';
+        END IF;
+        IF V_PATH = ANY(V_SEEN_PATHS) THEN
+            RAISE EXCEPTION 'Duplicate document reference.' USING ERRCODE = '22023';
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM storage.objects
+             WHERE bucket_id = 'business-documents'
+               AND name = V_PATH
+        ) THEN
+            RAISE EXCEPTION 'Uploaded document could not be found. Please re-upload and try again.' USING ERRCODE = '22023';
+        END IF;
+        V_SEEN_PATHS := array_append(V_SEEN_PATHS, V_PATH);
     END LOOP;
 
     BEGIN
@@ -86,8 +113,18 @@ BEGIN
         RAISE EXCEPTION 'You already have a pending application for this registration number.' USING ERRCODE = '23505';
     END;
 
-    INSERT INTO APPLICATION_DOCUMENTS (APPLICATION_ID, FILE_NAME, FILE_PATH)
-    SELECT V_ID, D ->> 'name', D ->> 'path' FROM jsonb_array_elements(P_DOCUMENTS) D;
+    BEGIN
+        INSERT INTO APPLICATION_DOCUMENTS (APPLICATION_ID, FILE_NAME, FILE_PATH)
+        SELECT V_ID, btrim(D ->> 'name'), D ->> 'path'
+          FROM jsonb_array_elements(P_DOCUMENTS) D;
+        GET DIAGNOSTICS V_DOC_COUNT = ROW_COUNT;
+    EXCEPTION WHEN unique_violation THEN
+        RAISE EXCEPTION 'One or more documents are already attached to another application.' USING ERRCODE = '23505';
+    END;
+
+    IF V_DOC_COUNT <> jsonb_array_length(P_DOCUMENTS) THEN
+        RAISE EXCEPTION 'Could not save all supporting documents.' USING ERRCODE = '22023';
+    END IF;
 
     PERFORM FN_NOTIFY(V_USER, 'application_submitted', 'Application submitted',
         format('Your application %s for %s is waiting for review.', V_ID, btrim(P_BUSINESS_NAME)),

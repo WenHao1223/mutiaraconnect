@@ -34,6 +34,7 @@ BEGIN
          WHERE schemaname = 'storage' AND tablename = 'objects'
            AND policyname IN ('ticket_photos_read', 'ticket_photos_insert', 'ticket_photos_delete',
                               'business_documents_read', 'business_documents_insert',
+                              'business_documents_delete',
                               'announcement_letters_insert', 'announcement_letters_update',
                               'announcement_letters_delete')
     LOOP
@@ -55,6 +56,13 @@ CREATE POLICY business_documents_insert ON storage.objects
     FOR INSERT TO authenticated
     WITH CHECK (bucket_id = 'business-documents' AND (SELECT FN_CURRENT_ROLE()) IS NOT NULL
                 AND (storage.foldername(name))[1] = (SELECT auth.uid())::TEXT);
+
+CREATE POLICY business_documents_delete ON storage.objects
+    FOR DELETE TO authenticated
+    USING (bucket_id = 'business-documents' AND (SELECT FN_CURRENT_ROLE()) IS NOT NULL
+           AND (storage.foldername(name))[1] = (SELECT auth.uid())::TEXT
+           AND NOT EXISTS (SELECT 1 FROM public.application_documents D
+                            WHERE D.file_path = storage.objects.name));
 
 -- -----------------------------------------------------------------------------
 -- 8.4 TICKETS & FEEDBACK: ticket-photos
