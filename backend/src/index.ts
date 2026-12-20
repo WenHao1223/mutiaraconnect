@@ -3,6 +3,7 @@ import express from "express";
 import { config } from "./config.js";
 import { errorMiddleware, HttpError } from "./lib/http.js";
 import { attachAuth } from "./middleware/auth.js";
+import { anonSupabase } from "./lib/supabase.js";
 import { rateLimit } from "./middleware/rateLimit.js";
 import { accountRouter } from "./routes/account.js";
 import { adminRouter } from "./routes/admin.js";
@@ -47,8 +48,21 @@ app.use(
 // Supports up to five base64-encoded documents in one application request.
 app.use(express.json({ limit: "40mb" }));
 
-app.get("/health", (_req, res) => {
-    res.json({ ok: true });
+app.get("/health", async (_req, res) => {
+    try {
+        const { error } = await anonSupabase.from("LRT_LINES").select("LINE_ID").limit(1);
+        if (error) {
+            res.status(503).json({ ok: false, supabase: "unreachable", detail: error.message });
+            return;
+        }
+        res.json({ ok: true, supabase: "ok" });
+    } catch (err) {
+        res.status(503).json({ ok: false, supabase: "unreachable", detail: String(err) });
+    }
+});
+
+app.get(["/", "/api"], (_req, res) => {
+    res.json({ name: "MutiaraConnect API", status: "ok" });
 });
 
 app.use("/api", rateLimit({ windowMs: 60_000, max: 300 }));
