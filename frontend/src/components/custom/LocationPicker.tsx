@@ -1,17 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { APIProvider, Map, Marker, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
+import { AdvancedMarker, APIProvider, Map, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { Loader2, MapPin, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MAP_ID, MAPS_API_KEY, PENANG_CENTER } from "@/lib/maps/mapConfig";
 import { cn } from "@/lib/utils";
-
-/** Default view: George Town, Penang — the centre of the Mutiara LRT corridor. */
-const PENANG_CENTER = { lat: 5.4141, lng: 100.3288 };
 
 /** Rough box around Penang so address search prefers matches on the island and Seberang Perai. */
 const PENANG_BOUNDS = { south: 5.12, west: 100.17, north: 5.6, east: 100.56 };
-
-const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
 export interface PickedLocation {
     latitude: number;
@@ -80,6 +76,7 @@ function MapPicker({ value, onChange, readOnly, recenterKey, hideCaption, embedd
             {!readOnly && <AddressSearch onFound={(latitude, longitude) => void moveTo(latitude, longitude)} />}
             <Map
                 className={cn("h-64 w-full overflow-hidden", !embedded && "rounded-md border")}
+                mapId={MAP_ID}
                 defaultCenter={value ? { lat: value.latitude, lng: value.longitude } : PENANG_CENTER}
                 defaultZoom={15}
                 gestureHandling="cooperative"
@@ -100,7 +97,7 @@ function MapPicker({ value, onChange, readOnly, recenterKey, hideCaption, embedd
                     />
                 )}
                 {value && (
-                    <Marker
+                    <AdvancedMarker
                         position={{ lat: value.latitude, lng: value.longitude }}
                         draggable={!readOnly}
                         onDragEnd={(event) => {

@@ -1,11 +1,7 @@
 import { useEffect, useRef } from "react";
-import { APIProvider, Map, Marker, useMap } from "@vis.gl/react-google-maps";
+import { AdvancedMarker, APIProvider, Map, useMap } from "@vis.gl/react-google-maps";
+import { MAP_ID, MAPS_API_KEY, PENANG_CENTER } from "@/lib/maps/mapConfig";
 import type { Ticket } from "@/types/ticket";
-
-/** Default view: George Town, Penang — the centre of the Mutiara LRT corridor. */
-const PENANG_CENTER = { lat: 5.4141, lng: 100.3288 };
-
-const MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
 interface TicketsMapProps {
     tickets: Ticket[];
@@ -32,6 +28,7 @@ export default function TicketsMap({ tickets, selectedId }: TicketsMapProps) {
         <APIProvider apiKey={MAPS_API_KEY} region="MY" language="en">
             <Map
                 className="h-96 w-full overflow-hidden rounded-md border"
+                mapId={MAP_ID}
                 defaultCenter={PENANG_CENTER}
                 defaultZoom={13}
                 gestureHandling="cooperative"
@@ -40,7 +37,7 @@ export default function TicketsMap({ tickets, selectedId }: TicketsMapProps) {
                 fullscreenControl={false}
             >
                 {pinned.map((ticket) => (
-                    <Marker
+                    <AdvancedMarker
                         key={ticket.id}
                         position={{ lat: ticket.latitude as number, lng: ticket.longitude as number }}
                         title={`${ticket.id} · ${ticket.location}`}
