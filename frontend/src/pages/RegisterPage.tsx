@@ -53,7 +53,7 @@ export default function RegisterPage() {
                 </>
             }
         >
-            <MyDigitalIdButton onDone={goBack} />
+            <MyDigitalIdButton returnTo={from} />
             <p className="mt-2 text-center text-xs text-muted-foreground">
                 For residents with a MyDigitalID account.
             </p>

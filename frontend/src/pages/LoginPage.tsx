@@ -45,7 +45,7 @@ export default function LoginPage() {
                 </>
             }
         >
-            <MyDigitalIdButton onDone={goBack} />
+            <MyDigitalIdButton returnTo={from} />
             <Divider>or sign in with email</Divider>
 
             <form

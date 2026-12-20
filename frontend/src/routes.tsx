@@ -7,6 +7,8 @@ import LoginPage from "@/pages/LoginPage";
 import NotFoundPage from "@/pages/NotFoundPage";
 import ProfileSettingsPage from "@/pages/auth/ProfileSettingsPage";
 import RegisterPage from "@/pages/RegisterPage";
+import MyDigitalIdCallbackPage from "@/pages/auth/MyDigitalIdCallbackPage";
+import MyDigitalIdDemoPage from "@/pages/auth/MyDigitalIdDemoPage";
 import AdminDashboardPage from "@/pages/AdminDashboardPage";
 import AboutPage from "@/pages/AboutPage";
 import FaqPage from "@/pages/FaqPage";
@@ -25,6 +27,8 @@ export const PATHS = {
     home: "/",
     login: "/login",
     register: "/register",
+    mydigitalCallback: "/auth/mydigitalid/callback",
+    mydigitalDemo: "/auth/mydigitalid/demo",
     construction: "/construction",
     constructionInfo: "/construction/info",
     constructionUpdates: "/construction/updates",
@@ -73,6 +77,8 @@ const pages: PageRoute[] = [
 
     { path: PATHS.login, label: "Sign in", element: <LoginPage /> },
     { path: PATHS.register, label: "Register", element: <RegisterPage /> },
+    { path: PATHS.mydigitalCallback, label: "MyDigitalID sign-in", element: <MyDigitalIdCallbackPage /> },
+    { path: PATHS.mydigitalDemo, label: "MyDigitalID demo sign-in", element: <MyDigitalIdDemoPage /> },
 
     { path: PATHS.profile, label: "Profile", element: (
         <RequireRole allow={["resident"]}>

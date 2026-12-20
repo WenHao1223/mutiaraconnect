@@ -112,3 +112,64 @@ supabase secrets set FRONTEND_URL=https://<frontend-host> --project-ref <ref>
 Supabase provides the function with `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and
 `SUPABASE_SERVICE_ROLE_KEY`. The configured frontend host must be allowed as a redirect URL in the
 Supabase Auth URL configuration.
+
+## Deploy the MyDigital ID SSO function
+
+`mydigitalid-auth` completes the MyDigital ID SSO (Keycloak OIDC) authorization-code flow
+server-side, because the client secret must not be in the browser. It exchanges the code,
+reads the verified `nric`/`nama` from userinfo, maps the IC to a `profiles` row (linking
+`MYDIGITAL_ID` or creating a resident account) and returns a one-time token hash that the
+frontend turns into a Supabase session.
+
+```powershell
+supabase functions deploy mydigitalid-auth --project-ref <ref>
+supabase secrets set FRONTEND_URL=https://<frontend-host> MYDIGITALID_BASE_URL=https://sso.digital-id.my MYDIGITALID_REALM=mydid MYDIGITALID_CLIENT_ID=<client-id> MYDIGITALID_CLIENT_SECRET=<client-secret> --project-ref <ref>
+```
+
+Register `https://<frontend-host>/auth/mydigitalid/callback` as an allowed redirect URI on
+the MyDigital ID SSO client (use `http://localhost:5173/auth/mydigitalid/callback` for local
+development). The frontend reads `VITE_MYDIGITALID_BASE_URL`, `VITE_MYDIGITALID_REALM` and
+`VITE_MYDIGITALID_CLIENT_ID` from `frontend/.env`; keep the base URL, realm and client ID
+identical to the function secrets.
+
+### Demo mode (learning/demo only, no MyDigital ID credentials)
+
+If you cannot register with MyDigital ID, enable the built-in demo identity provider. It
+keeps the same callback, Edge Function account mapping and Supabase session flow, but the
+browser login page is local and produces an OAuth-like demo code instead of contacting
+MyDigital ID. **Never enable this in production** — it skips real identity verification.
+
+1. In `frontend/.env`:
+
+   ```env
+   VITE_MYDIGITALID_DEMO=true
+   ```
+
+2. In `database/supabase/functions/.env`:
+
+   ```env
+   MYDIGITALID_DEMO_MODE=true
+   ```
+
+3. Serve or deploy the function. Locally, from the repository root:
+
+   ```bash
+   supabase functions serve mydigitalid-auth --workdir database --env-file database/supabase/functions/.env
+   ```
+
+   For a hosted project:
+
+   ```bash
+   supabase functions deploy mydigitalid-auth --workdir database --project-ref <ref>
+   supabase secrets set FRONTEND_URL=https://<frontend-host> MYDIGITALID_DEMO_MODE=true --project-ref <ref>
+   ```
+
+Then click **Continue with MyDigital ID (Demo)**. Enter a name and 12-digit IC on the local
+`/auth/mydigitalid/demo` page. Seeded ICs from `7-insert-data.sql` sign in to their existing
+demo accounts (for example `900101070001` = DEMO RESIDENT, `850505070002` = business owner,
+`880808070003` = admin, `800303070004` = super admin); any other valid 12-digit IC creates a
+new resident account. The account `MYDIGITAL_ID` is stored as `demo:<ic>` in demo mode.
+
+The demo page is only reachable when `VITE_MYDIGITALID_DEMO=true`, and the function rejects
+demo codes unless `MYDIGITALID_DEMO_MODE=true`. Turn both flags off (or leave them `false`)
+when real MyDigital ID credentials are configured.

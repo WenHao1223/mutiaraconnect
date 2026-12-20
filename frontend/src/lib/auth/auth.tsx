@@ -7,6 +7,7 @@ import {
     type DbPremiseRow,
     type DbProfileRow,
 } from "@/lib/mappers";
+import { redirectToMyDigitalId, takeMyDigitalIdPending } from "@/lib/auth/mydigitalid";
 import { getSupabaseErrorMessage, supabase } from "@/lib/supabase";
 import type { AppUser, Gender } from "@/types/user";
 
@@ -17,7 +18,10 @@ interface AuthContextValue {
     user: AppUser | null;
     loading: boolean;
     refreshUser: () => Promise<AppUser | null>;
-    signInWithMyDigitalId: (ic: string) => Promise<void>;
+    /** Redirects the browser to the MyDigital ID SSO login page. */
+    signInWithMyDigitalId: (returnTo?: string) => void;
+    /** Completes the SSO callback and returns the path to continue to. */
+    completeMyDigitalIdSignIn: (code: string, state: string) => Promise<string>;
     signInWithEmail: (email: string, password: string) => Promise<void>;
     registerWithEmail: (input: { name: string; email: string; password: string; ic: string }) => Promise<void>;
     /** Updates editable profile fields. Birth date and age come from the IC and cannot be edited. */
@@ -28,6 +32,19 @@ interface AuthContextValue {
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const normalizeIc = (ic: string) => ic.replace(/\D/g, "");
+
+async function readFunctionError(error: unknown, fallback: string): Promise<string> {
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) {
+        try {
+            const body = (await context.json()) as { error?: unknown };
+            if (typeof body.error === "string" && body.error.trim()) return body.error;
+        } catch {
+            // Fall through to the generic message.
+        }
+    }
+    return getSupabaseErrorMessage(error, fallback);
+}
 
 async function fetchProfileAndPremises(userId: string): Promise<AppUser | null> {
     const { data: profile, error: profileError } = await supabase
@@ -139,12 +156,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             loading,
             refreshUser,
 
-            async signInWithMyDigitalId() {
-                // Intentionally unsupported without an OIDC backend: looking up emails by IC
-                // would allow enumerating which IC numbers are registered.
-                throw new AuthError(
-                    "MyDigitalID sign-in is not enabled in this environment. Please sign in with your email and password.",
+            signInWithMyDigitalId(returnTo) {
+                try {
+                    redirectToMyDigitalId(returnTo);
+                } catch (err) {
+                    throw new AuthError(err instanceof Error ? err.message : "MyDigitalID sign-in is not available.");
+                }
+            },
+
+            async completeMyDigitalIdSignIn(code, state) {
+                const pending = takeMyDigitalIdPending(state);
+                if (!pending) {
+                    throw new AuthError("Your MyDigitalID sign-in session expired. Please try again.");
+                }
+
+                // The Edge Function holds the client secret and exchanges the code for userinfo.
+                const { data, error } = await supabase.functions.invoke<{ token_hash?: string; error?: string }>(
+                    "mydigitalid-auth",
+                    { body: { code, demo: pending.demo } },
                 );
+                if (error) {
+                    throw new AuthError(await readFunctionError(error, "MyDigitalID sign-in failed. Please try again."));
+                }
+                if (!data?.token_hash) {
+                    throw new AuthError(data?.error ?? "MyDigitalID sign-in failed. Please try again.");
+                }
+
+                // Open the Supabase session for the mapped account.
+                const { data: verified, error: verifyError } = await supabase.auth.verifyOtp({
+                    token_hash: data.token_hash,
+                    type: "magiclink",
+                });
+                if (verifyError || !verified.user) {
+                    throw new AuthError("MyDigitalID sign-in could not be completed. Please try again.");
+                }
+
+                const profile = await fetchProfileAndPremises(verified.user.id);
+                if (!profile) {
+                    await supabase.auth.signOut();
+                    throw new AuthError("Could not load your account profile. Please try again.");
+                }
+                if (profile.active === false) {
+                    await supabase.auth.signOut();
+                    throw new AuthError("This account has been deactivated.");
+                }
+                setUserState(profile);
+                await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+                return pending.returnTo;
             },
 
             async signInWithEmail(email, password) {

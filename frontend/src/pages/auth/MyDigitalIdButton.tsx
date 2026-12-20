@@ -1,83 +1,53 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { AuthError, useAuth } from "@/lib/auth/auth";
-import { formatIc } from "@/lib/auth/ic";
 import FieldError from "@/components/custom/FieldError";
+import { AuthError, useAuth } from "@/lib/auth/auth";
+import { isMyDigitalIdConfigured, isMyDigitalIdDemo } from "@/lib/auth/mydigitalid";
 
 /**
- * Stand-in for the MyDigitalID redirect. The dialog plays the role of the MyDigitalID
- * app: you identify with your MyKad IC and it is checked against the mock accounts.
+ * Starts the MyDigital ID SSO login. The browser goes to MyDigital ID's Keycloak page
+ * and returns to /auth/mydigitalid/callback, where the session is completed.
  */
-export default function MyDigitalIdButton({ onDone }: { onDone: () => void }) {
+export default function MyDigitalIdButton({ returnTo }: { returnTo?: string }) {
     const { signInWithMyDigitalId } = useAuth();
-    const [open, setOpen] = useState(false);
-    const [ic, setIc] = useState("");
     const [error, setError] = useState<string>();
     const [busy, setBusy] = useState(false);
+    const configured = isMyDigitalIdConfigured();
+    const demo = isMyDigitalIdDemo();
 
-    async function handleSubmit(e: FormEvent) {
-        e.preventDefault();
+    function handleClick() {
         setError(undefined);
         setBusy(true);
         try {
-            await signInWithMyDigitalId(ic);
-            onDone();
+            signInWithMyDigitalId(returnTo);
         } catch (err) {
-            setError(err instanceof AuthError ? err.message : "MyDigitalID sign-in failed. Please try again.");
+            setError(err instanceof AuthError ? err.message : "MyDigitalID sign-in could not be started. Please try again.");
             setBusy(false);
         }
     }
 
     return (
-        <>
-            <Button type="button" onClick={() => setOpen(true)} className="h-10 w-full">
-                <ShieldCheck className="size-4" />
-                Continue with MyDigitalID
+        <div>
+            <Button type="button" onClick={handleClick} className="h-10 w-full" disabled={!configured || busy}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                {busy
+                    ? "Redirecting to MyDigitalID…"
+                    : demo
+                      ? "Continue with MyDigital ID (Demo)"
+                      : "Continue with MyDigitalID"}
             </Button>
-
-            <Dialog
-                open={open}
-                onOpenChange={(next) => {
-                    if (busy) return;
-                    setOpen(next);
-                    if (!next) {
-                        setError(undefined);
-                        setIc("");
-                    }
-                }}
-            >
-                <DialogContent className="sm:max-w-sm">
-                    <DialogHeader>
-                        <DialogTitle>MyDigitalID</DialogTitle>
-                        <DialogDescription>Enter your MyKad IC number to verify your identity.</DialogDescription>
-                    </DialogHeader>
-                    <form noValidate onSubmit={handleSubmit} className="space-y-4">
-                        <div>
-                            <Label htmlFor="mdid-ic">MyKad IC number</Label>
-                            <Input
-                                id="mdid-ic"
-                                inputMode="numeric"
-                                autoComplete="off"
-                                autoFocus
-                                placeholder="900101-07-0001"
-                                className="mt-1.5"
-                                value={ic}
-                                aria-invalid={!!error}
-                                onChange={(e) => setIc(formatIc(e.target.value))}
-                            />
-                            <FieldError message={error} />
-                        </div>
-                        <Button type="submit" className="h-10 w-full" disabled={busy}>
-                            {busy && <Loader2 className="size-4 animate-spin" />}
-                            {busy ? "Verifying…" : "Verify and continue"}
-                        </Button>
-                    </form>
-                </DialogContent>
-            </Dialog>
-        </>
+            {!configured && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                    MyDigitalID sign-in is not configured in this environment.
+                </p>
+            )}
+            {configured && demo && (
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                    Demo mode: simulated MyDigital ID login (no credentials required).
+                </p>
+            )}
+            <FieldError message={error} />
+        </div>
     );
 }
