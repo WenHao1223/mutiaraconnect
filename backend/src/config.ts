@@ -25,7 +25,7 @@ export const config = {
     frontendOrigins: rawOrigins.filter((o) => !o.includes("*")),
     frontendOriginPatterns: rawOrigins
         .filter((o) => o.includes("*"))
-        .map((o) => new RegExp("^" + o.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, ".*") + "$")),
+        .map((o) => new RegExp("^" + o.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$")),
     supabaseUrl: required("SUPABASE_URL").replace(/\/+$/, ""),
     supabaseAnonKey: required("SUPABASE_ANON_KEY"),
     maxDocumentBytes: positiveInt("MAX_DOCUMENT_BYTES", 5 * 1024 * 1024),
