@@ -13,8 +13,8 @@
 --    Conventions
 --      * Public-facing records keep the readable ids the frontend already uses
 --        (FB-2041, RC-1061, AN-101, CS-301, st-komtar, BP-KOPITIAM) as TEXT primary
---        keys, so data/*.json can be loaded without remapping. New rows get the next
---        id from a sequence (DEFAULT 'FB-' || nextval(...)).
+--        keys, so data/*.json can be loaded without remapping. New rows get a
+--        random prefixed id (DEFAULT 'FB-' || ...gen_random_uuid()...).
 --      * Accounts use the auth.users UUID (PROFILES.PROFILE_ID = auth.users.id).
 --      * Every timestamp is TIMESTAMPTZ. Display in Asia/Kuala_Lumpur in the app.
 --      * Codes are single letters (ROLE, GENDER) or lower_snake_case words (STATUS,
@@ -57,26 +57,6 @@ DROP TABLE IF EXISTS BUSINESS_PREMISES CASCADE;
 DROP TABLE IF EXISTS LRT_STATIONS CASCADE;
 DROP TABLE IF EXISTS LRT_LINES CASCADE;
 DROP TABLE IF EXISTS PROFILES CASCADE;
-
-DROP SEQUENCE IF EXISTS SEQ_TICKET_REF;
-DROP SEQUENCE IF EXISTS SEQ_FEEDBACK_REF;
-DROP SEQUENCE IF EXISTS SEQ_CLOSURE_REF;
-DROP SEQUENCE IF EXISTS SEQ_ANNOUNCEMENT_REF;
-DROP SEQUENCE IF EXISTS SEQ_SCHEDULE_REF;
-DROP SEQUENCE IF EXISTS SEQ_APPLICATION_REF;
-DROP SEQUENCE IF EXISTS SEQ_SUPPORT_REF;
-DROP SEQUENCE IF EXISTS SEQ_NOTIFICATION_REF;
-
--- Public reference counters. Start above the numbers used in data/*.json so new rows never
--- collide with seed rows (7-insert-data.sql sets the seeded ids explicitly).
-CREATE SEQUENCE SEQ_TICKET_REF       START 3000;
-CREATE SEQUENCE SEQ_FEEDBACK_REF     START 2000;
-CREATE SEQUENCE SEQ_CLOSURE_REF      START 2000;
-CREATE SEQUENCE SEQ_ANNOUNCEMENT_REF START 200;
-CREATE SEQUENCE SEQ_SCHEDULE_REF     START 400;
-CREATE SEQUENCE SEQ_APPLICATION_REF  START 1000;
-CREATE SEQUENCE SEQ_SUPPORT_REF      START 2000;
-CREATE SEQUENCE SEQ_NOTIFICATION_REF START 1000;
 
 -- -----------------------------------------------------------------------------
 -- 1.1 ACCOUNTS
@@ -186,7 +166,7 @@ CREATE TABLE IF NOT EXISTS BUSINESS_PREMISES (
 );
 
 CREATE TABLE IF NOT EXISTS BUSINESS_APPLICATIONS (
-    APPLICATION_ID TEXT NOT NULL DEFAULT ('BA-' || nextval('SEQ_APPLICATION_REF')),
+    APPLICATION_ID TEXT NOT NULL DEFAULT ('BA-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     KIND TEXT NOT NULL DEFAULT 'account',   -- account = resident upgrades; premise = extra shop
     APPLICANT_ID UUID NOT NULL REFERENCES PROFILES(PROFILE_ID) ON DELETE RESTRICT,
     BUSINESS_NAME TEXT NOT NULL,
@@ -229,7 +209,7 @@ CREATE TABLE IF NOT EXISTS APPLICATION_DOCUMENTS (
 
 -- A business owner asks the support desk for help; an admin answers.
 CREATE TABLE IF NOT EXISTS SUPPORT_REQUESTS (
-    REQUEST_ID TEXT NOT NULL DEFAULT ('SR-' || nextval('SEQ_SUPPORT_REF')),
+    REQUEST_ID TEXT NOT NULL DEFAULT ('SR-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     OWNER_ID UUID NOT NULL REFERENCES PROFILES(PROFILE_ID) ON DELETE RESTRICT,
     PREMISE_ID TEXT NOT NULL REFERENCES BUSINESS_PREMISES(PREMISE_ID) ON DELETE RESTRICT,
     TYPE TEXT NOT NULL,
@@ -256,7 +236,7 @@ CREATE TABLE IF NOT EXISTS SUPPORT_REQUESTS (
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS TICKETS (
-    TICKET_ID TEXT NOT NULL DEFAULT ('FB-' || nextval('SEQ_TICKET_REF')),
+    TICKET_ID TEXT NOT NULL DEFAULT ('FB-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     CATEGORY TEXT NOT NULL,
     LOCATION TEXT NOT NULL,
     LATITUDE NUMERIC(9, 6),
@@ -305,7 +285,7 @@ CREATE TABLE IF NOT EXISTS TICKET_PHOTOS (
 );
 
 CREATE TABLE IF NOT EXISTS FEEDBACK (
-    FEEDBACK_ID TEXT NOT NULL DEFAULT ('FBK-' || nextval('SEQ_FEEDBACK_REF')),
+    FEEDBACK_ID TEXT NOT NULL DEFAULT ('FBK-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     CATEGORY TEXT NOT NULL,
     MESSAGE TEXT NOT NULL,
     SUBMITTED_BY UUID REFERENCES PROFILES(PROFILE_ID) ON DELETE SET NULL,
@@ -321,7 +301,7 @@ CREATE TABLE IF NOT EXISTS FEEDBACK (
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS ROAD_CLOSURES (
-    CLOSURE_ID TEXT NOT NULL DEFAULT ('RC-' || nextval('SEQ_CLOSURE_REF')),
+    CLOSURE_ID TEXT NOT NULL DEFAULT ('RC-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     KIND TEXT NOT NULL DEFAULT 'closure',   -- closure = road shut; access = info for nearby businesses
     TITLE TEXT NOT NULL,
     ROAD TEXT NOT NULL,
@@ -354,7 +334,7 @@ CREATE TABLE IF NOT EXISTS ROAD_CLOSURES (
 );
 
 CREATE TABLE IF NOT EXISTS ANNOUNCEMENTS (
-    ANNOUNCEMENT_ID TEXT NOT NULL DEFAULT ('AN-' || nextval('SEQ_ANNOUNCEMENT_REF')),
+    ANNOUNCEMENT_ID TEXT NOT NULL DEFAULT ('AN-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     TITLE TEXT NOT NULL,
     BODY TEXT NOT NULL,
     TYPE TEXT NOT NULL DEFAULT 'general',
@@ -383,7 +363,7 @@ CREATE TABLE IF NOT EXISTS ANNOUNCEMENT_READS (
 );
 
 CREATE TABLE IF NOT EXISTS CONSTRUCTION_SCHEDULES (
-    SCHEDULE_ID TEXT NOT NULL DEFAULT ('CS-' || nextval('SEQ_SCHEDULE_REF')),
+    SCHEDULE_ID TEXT NOT NULL DEFAULT ('CS-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     TITLE TEXT NOT NULL,
     DESCRIPTION TEXT NOT NULL,
     AREA TEXT NOT NULL,
@@ -429,7 +409,7 @@ CREATE TABLE IF NOT EXISTS SCHEDULE_ANNOUNCEMENTS (
 -- -----------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS NOTIFICATIONS (
-    NOTIFICATION_ID TEXT NOT NULL DEFAULT ('NT-' || nextval('SEQ_NOTIFICATION_REF')),
+    NOTIFICATION_ID TEXT NOT NULL DEFAULT ('NT-' || upper(substr(replace(gen_random_uuid()::TEXT, '-', ''), 1, 8))),
     RECIPIENT_ID UUID NOT NULL REFERENCES PROFILES(PROFILE_ID) ON DELETE CASCADE,
     TYPE TEXT NOT NULL,
     TITLE TEXT NOT NULL,

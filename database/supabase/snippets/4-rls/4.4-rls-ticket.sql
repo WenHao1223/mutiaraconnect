@@ -42,6 +42,3 @@ REVOKE ALL ON TICKETS, TICKET_UPDATES, TICKET_PHOTOS, FEEDBACK FROM anon;
 -- Signed-in users never write these tables directly (RPC / trigger only).
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TICKETS, TICKET_UPDATES, TICKET_PHOTOS, FEEDBACK
     FROM authenticated;
-
--- Ticket / feedback counters are used only inside SECURITY DEFINER functions.
-REVOKE ALL ON SEQUENCE SEQ_TICKET_REF, SEQ_FEEDBACK_REF FROM anon, authenticated;

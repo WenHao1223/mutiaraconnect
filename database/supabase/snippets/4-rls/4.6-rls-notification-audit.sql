@@ -32,6 +32,3 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON AUDIT_LOGS FROM authenticated;
 -- Notifications: the only editable column is the read mark.
 REVOKE UPDATE ON NOTIFICATIONS FROM authenticated;
 GRANT UPDATE (READ_AT) ON NOTIFICATIONS TO authenticated;
-
--- Notification counter is used only inside SECURITY DEFINER functions.
-REVOKE ALL ON SEQUENCE SEQ_NOTIFICATION_REF FROM anon, authenticated;

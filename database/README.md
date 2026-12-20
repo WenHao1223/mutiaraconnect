@@ -5,7 +5,7 @@
 `database/` is a self-contained Supabase backend for MutiaraConnect: community information and incident response for the Penang LRT Mutiara Line (road closures, announcements, construction schedule, resident tickets, business access).
 
 - 36 files
-- 20 tables, 9 sequences
+- 20 tables
 - 41 indexes (34 plain, 7 unique or partial-unique)
 - 26 `FN_` functions and 8 `TF_` trigger functions
 - 12 triggers (including 2 on `auth.users`)
@@ -36,7 +36,7 @@ The SQL was loaded into a clean PostgreSQL 16 (with stand-ins for Supabase's `au
 | File | Content |
 | --- | --- |
 | `0-reset-all.sql` | Drops the `public` schema, recreates it, restores grants and extensions |
-| `1-create-tables.sql` | 20 tables, 8 id sequences, constraints, FKs, guard |
+| `1-create-tables.sql` | 20 tables, constraints, FKs, guard |
 | `2-create-indexes.sql` | FK and query indexes, partial indexes, "one pending application per shop" rule |
 | `3-procedures/` | Business rules, triggers, RPC functions, grouped by module (3.1..3.6) |
 | `4-rls/` | Row-level security, grouped by module (4.1..4.6). `FN_SETUP_RLS` generates read / insert / update / delete policies |
@@ -87,7 +87,7 @@ the modules that own buckets (`8.3` business, `8.4` tickets, `8.5` announcements
 - `NOTIFICATIONS` (private account events)
 - `AUDIT_LOGS` (append-only)
 
-Public ids keep the readable form the frontend already uses (`FB-2041`, `RC-1061`, `AN-101`, `CS-301`, `st-komtar`, `BP-KOPITIAM`) as TEXT primary keys, so `frontend/src/data/*.json` loads without remapping. New rows take the next id from a sequence.
+Public ids keep the readable form the frontend already uses (`FB-2041`, `RC-1061`, `AN-101`, `CS-301`, `st-komtar`, `BP-KOPITIAM`) as TEXT primary keys. New rows get a random prefixed id.
 
 ## Who can do what
 
