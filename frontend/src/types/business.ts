@@ -41,6 +41,18 @@ export interface BusinessApplication {
     reviewedAt?: string;
 }
 
+/** A supporting document reference returned by the API wrapper. */
+export interface ApplicationDocument {
+    name: string;
+    path: string;
+}
+
+/** Application with internal identifiers/document references used by owner and admin screens. */
+export interface ExtendedBusinessApplication extends BusinessApplication {
+    applicantId: string;
+    documentItems: ApplicationDocument[];
+}
+
 /** Help a business can ask the support desk for. */
 export type SupportRequestType = "signage" | "delivery" | "parking";
 

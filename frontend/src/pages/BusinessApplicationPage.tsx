@@ -21,10 +21,9 @@ import {
     removePremise,
     submitApplication,
 } from "@/lib/business/business";
-import type { ExtendedBusinessApplication } from "@/lib/mappers";
 import { cn } from "@/lib/utils";
 import { PATHS } from "@/routes";
-import type { ApplicationStatus } from "@/types/business";
+import type { ApplicationStatus, ExtendedBusinessApplication } from "@/types/business";
 import type { BusinessProfile } from "@/types/user";
 
 /** Coloured left edge, like the access notice cards. */

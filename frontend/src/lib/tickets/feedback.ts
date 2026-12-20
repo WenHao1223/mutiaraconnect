@@ -1,5 +1,4 @@
-import { mapFeedback, type DbFeedbackRow } from "@/lib/mappers";
-import { assertNoError, supabase } from "@/lib/supabase";
+import { apiGet, apiPost } from "@/lib/api";
 import type { Feedback, FeedbackCategory } from "@/types/feedback";
 
 export const feedbackLabels: Record<FeedbackCategory, string> = {
@@ -12,12 +11,7 @@ let feedbackCache: Feedback[] = [];
 
 /** Load all feedback entries (admins only under RLS). */
 export async function loadFeedback(): Promise<Feedback[]> {
-    const { data, error } = await supabase
-        .from("feedback")
-        .select("feedback_id, category, message, submitted_at")
-        .order("submitted_at", { ascending: false });
-    assertNoError(error, "Could not load feedback.");
-    feedbackCache = ((data ?? []) as DbFeedbackRow[]).map(mapFeedback);
+    feedbackCache = await apiGet<Feedback[]>("/feedback");
     return feedbackCache;
 }
 
@@ -30,17 +24,10 @@ export interface NewFeedbackInput {
     message: string;
 }
 
-/** Submit general feedback via FN_SUBMIT_FEEDBACK (works for guests and signed-in users). */
+/** Submit general feedback through the public API (works for guests and signed-in users). */
 export async function submitFeedback(input: NewFeedbackInput): Promise<Feedback> {
-    const { data: id, error } = await supabase.rpc("fn_submit_feedback", {
-        p_category: input.category,
-        p_message: input.message.trim(),
-    });
-    assertNoError(error, "Could not submit feedback.");
-    return {
-        id: id as string,
+    return apiPost<Feedback>("/feedback", {
         category: input.category,
         message: input.message.trim(),
-        submittedAt: new Date().toISOString(),
-    };
+    });
 }

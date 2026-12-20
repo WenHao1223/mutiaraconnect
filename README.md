@@ -10,18 +10,47 @@ announcements, road closures, and construction schedules.
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | React + Vite single-page app. See [`frontend/README.md`](frontend/README.md) for setup, environment variables, browser storage, scripts, and contributor notes. |
+| `backend/` | Node.js + Express API wrapper (TypeScript). Owns all table, RPC, Storage and Edge Function data calls; validates input with Zod and returns domain DTOs. See [`backend/.env.example`](backend/.env.example) and [`backend/src/index.ts`](backend/src/index.ts). |
 | `database/` | Supabase backend: SQL schema, RLS policies, seed data, and Edge Functions. See [`database/README.md`](database/README.md). |
 | `database/scripts/` | Node helpers for applying snippets and uploading storage files. See [`database/scripts/README.md`](database/scripts/README.md). |
-| `backend/` | Reserved for a separate API server (not yet implemented). |
 | `docs/` | Design documents, including the ERD. |
 | `CONTRIBUTING.md` | Branching, commit, and pull request guidelines. |
 
 ## Documentation
 
 - [`frontend/README.md`](frontend/README.md) — frontend setup and internals
+- [`backend/.env.example`](backend/.env.example) — API wrapper environment template
 - [`database/README.md`](database/README.md) — database schema, policies, and modules
 - [`database/scripts/README.md`](database/scripts/README.md) — database and storage helper scripts
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
+
+## Running locally
+
+1. Start the local Supabase stack (see [`database/README.md`](database/README.md)).
+2. Configure and start the API wrapper:
+
+   ```bash
+   cd backend
+   cp .env.example .env
+   npm install
+   npm run dev
+   ```
+
+   Set `SUPABASE_URL` and `SUPABASE_ANON_KEY` in `backend/.env`. The API listens on
+   <http://localhost:4000> by default.
+
+3. Configure and start the frontend:
+
+   ```bash
+   cd frontend
+   cp .env.example .env
+   npm install
+   npm run dev
+   ```
+
+   Keep `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supabase Auth. Leave `VITE_API_URL`
+   empty in local development to use `/api` through the Vite proxy (`http://localhost:4000`); set it
+   to the deployed API base URL (for example `https://api.example.com/api`) in production.
 
 ---
 
@@ -35,8 +64,10 @@ activity can cause road closures, access disruptions, noise, dust, and safety co
 gives the public one place to read official updates, report issues, track responses, and find
 alternative access to local businesses.
 
-The project is currently implemented as a React + TypeScript frontend backed by Supabase
-(PostgreSQL, Auth, Storage, and Edge Functions).
+The project is implemented as a React + TypeScript frontend, a Node.js + Express API wrapper in
+`backend/`, and Supabase (PostgreSQL, Auth, Storage, and Edge Functions). The browser calls the
+API wrapper with domain routes such as `/api/tickets`; the API forwards the caller's Supabase JWT
+to PostgreSQL so RLS, column grants, RPCs and Storage policies remain the security boundary.
 
 ## Stakeholder requirements
 
@@ -49,7 +80,7 @@ The project is currently implemented as a React + TypeScript frontend backed by 
 | Admins | Publish updates and manage operations | Admin dashboard for announcements, road closures, construction schedules, tickets, business applications, support desk, and audit log |
 | Super admins | Manage privileged accounts safely | Role changes, account deactivation/reactivation, and admin/business invitations through protected Edge Functions |
 | Guests | Use public information without an account | Guest access to public content, anonymous ticket/feedback submission, and limited ticket tracking |
-| Project team | Maintain a secure, auditable system | Supabase Auth, PostgreSQL RLS, constrained RPCs, Storage policies, and append-only audit logs |
+| Project team | Maintain a secure, auditable system | Node API wrapper with JWT forwarding + Zod validation, Supabase Auth, PostgreSQL RLS, constrained RPCs, Storage policies, and append-only audit logs |
 
 ## Workflow overview
 
@@ -89,6 +120,7 @@ Reference: [`database/README.md`](database/README.md), [`frontend/src/components
 | Accounts & auth | Email/password registration and login, MyDigital ID SSO, profile settings, password change | `LoginPage`, `RegisterPage`, `ProfileSettingsPage`, MyDigital ID pages |
 | Business | Business application, premises, support requests, business dashboard | `BusinessApplicationPage`, `BusinessDashboardPage` |
 | Admin | Manage announcements, closures, schedules, tickets, applications, support, users, audit | `AdminDashboardPage` |
+| API wrapper | Domain API routes for all data/storage/Edge Function access, JWT verification, input validation, DTO mapping, safe errors | `backend/src/index.ts` and `backend/src/routes/*` |
 
 ## Database schema (ERD)
 
@@ -194,7 +226,9 @@ and form components, and role-specific dashboards.
 flowchart LR
     Browser["Browser<br/>React 19 + Vite + TypeScript SPA"]
     Vercel["Vercel static hosting<br/>SPA rewrite → index.html"]
-    SupaAPI["Supabase API layer<br/>Auth + PostgREST + Storage API"]
+    API["Node.js API wrapper<br/>Express + TypeScript + Zod<br/>JWT verification · validation · DTO mapping"]
+    SupaAuth["Supabase Auth<br/>login · refresh · JWT verification"]
+    SupaAPI["Supabase API<br/>PostgREST + Storage API"]
     Edge["Supabase Edge Functions<br/>mydigitalid-auth, manage-users"]
     DB[("PostgreSQL<br/>20 tables + RLS + RPCs + views")]
     Storage[("Supabase Storage<br/>ticket-photos, business-documents,<br/>announcement-letters")]
@@ -202,10 +236,13 @@ flowchart LR
     Maps["Google Maps + OpenRouteService<br/>(browser API calls)"]
 
     Browser --> Vercel
-    Browser --> SupaAPI
-    Browser --> Edge
+    Browser -->|"Auth only: sign in/up, refresh,<br/>verifyOtp, sign out"| SupaAuth
+    Browser -->|"HTTPS + Authorization: Bearer <JWT><br/>domain routes: /api/tickets, /api/announcements…"| API
     Browser --> Maps
     Browser -.->|"OIDC redirect + auth code"| MyID
+    API -->|"verify JWT"| SupaAuth
+    API -->|"anon key + forwarded user JWT<br/>RLS enforced per request"| SupaAPI
+    API -->|"server-side invoke with user/anon token"| Edge
     Edge -->|"token exchange + userinfo<br/>client secret server-side"| MyID
     SupaAPI --> DB
     Edge --> DB
@@ -213,9 +250,39 @@ flowchart LR
     Vercel -.->|"serves built assets"| Browser
 ```
 
-There is no custom server in `backend/` yet; Supabase acts as the backend/API layer. The browser
-uses the Supabase anon key plus the user's JWT. Authorization is enforced by PostgreSQL RLS, column
-grants, `SECURITY DEFINER` RPCs, and Storage policies rather than by trusting the frontend.
+The Node API wrapper in `backend/` is the **only** component that queries database tables/views,
+calls RPCs, accesses Storage buckets or invokes Edge Functions. The React app calls domain
+endpoints (`/api/...`) and does not contain table/view/column names, SQL filter parameters, RPC
+names, bucket names or Edge Function paths. Supabase Auth remains the identity provider: the SPA
+keeps an Auth-only client (`signInWithPassword`, `signUp`, `verifyOtp`, `getSession`, `signOut`)
+and sends the access token as `Authorization: Bearer <jwt>` to the API.
+
+For each API request, [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts) verifies
+the JWT with Supabase Auth and attaches a **per-request Supabase client carrying that token**
+([`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts)). Every table/RPC/Storage call runs
+as that user, so PostgreSQL RLS, column grants, `SECURITY DEFINER` RPCs and Storage policies remain
+authoritative. Public routes use the anon client. The API uses only `SUPABASE_ANON_KEY`; no
+service-role key is present in the browser or the Node API.
+
+### API route groups
+
+| Route group | Purpose | Source |
+| --- | --- | --- |
+| `GET /health` | API readiness probe | [`backend/src/index.ts`](backend/src/index.ts) |
+| `/api/lrt` | Public LRT lines/stations | [`lrt.ts`](backend/src/routes/lrt.ts) |
+| `/api/announcements` | Feed, publish, pin, delete, read state, closure sync | [`announcements.ts`](backend/src/routes/announcements.ts) |
+| `/api/closures`, `/api/access-notices` | Closures/notices list, create, status, schedule link, nearby notify | [`closures.ts`](backend/src/routes/closures.ts) |
+| `/api/schedules` | Construction schedule reads, create, link-safe updates | [`schedules.ts`](backend/src/routes/schedules.ts) |
+| `/api/tickets` | Submit/track/list/status updates, resolved board, photo uploads | [`tickets.ts`](backend/src/routes/tickets.ts) |
+| `/api/business/*` | Applications, document upload/signed URLs, premises, support desk, review | [`business.ts`](backend/src/routes/business.ts) |
+| `/api/me`, `/api/notifications` | Profile/preferences, session events, notifications | [`account.ts`](backend/src/routes/account.ts) |
+| `/api/premises`, `/api/audit`, `/api/feedback`, `/api/admin/*` | Public shop map, audit, feedback, user/business admin | [`admin.ts`](backend/src/routes/admin.ts) |
+| `/api/auth/mydigitalid/exchange` | Server-side proxy for the MyDigital ID Edge Function | [`auth.ts`](backend/src/routes/auth.ts) |
+
+Request bodies are validated with Zod schemas in each route module, and errors pass through
+[`backend/src/lib/http.ts`](backend/src/lib/http.ts) so raw PostgREST/SQL details are logged
+server-side and never returned to the browser. Mappers in [`backend/src/mappers.ts`](backend/src/mappers.ts)
+convert database rows to camelCase domain DTOs.
 
 ## Folder structure
 
@@ -227,13 +294,25 @@ grants, `SECURITY DEFINER` RPCs, and Storage policies rather than by trusting th
 │  │  ├─ components/         UI, auth guards, navbar, admin/business/ticket components
 │  │  ├─ data/               Seed JSON for demo accounts and data
 │  │  ├─ hooks/              Reusable React hooks
-│  │  ├─ lib/                Supabase client, auth, tickets, admin, maps, business, settings
+│  │  ├─ lib/                API client, Auth-only Supabase client, feature services, maps, settings
 │  │  ├─ pages/              Route-level pages
 │  │  ├─ types/              Shared TypeScript types
 │  │  └─ routes.tsx          Route and path source of truth
 │  ├─ .env.example
 │  ├─ vercel.json            SPA rewrite configuration
-│  └─ vite.config.ts
+│  └─ vite.config.ts         Dev proxy /api → localhost:4000
+├─ backend/                  Node.js + Express API wrapper (TypeScript)
+│  ├─ src/
+│  │  ├─ index.ts            Express app, CORS allow-list, rate limit, route mounting
+│  │  ├─ config.ts           SUPABASE_URL, SUPABASE_ANON_KEY, PORT, FRONTEND_ORIGIN
+│  │  ├─ domain.ts           Public camelCase DTO types
+│  │  ├─ mappers.ts          Database row → DTO mapping and letter URL resolution
+│  │  ├─ middleware/         JWT verification/auth context, in-memory rate limiting
+│  │  ├─ lib/                Supabase clients, file validation, signed URLs, Edge Function calls, errors
+│  │  └─ routes/             lrt, announcements, closures, schedules, tickets, business, account, admin, auth
+│  ├─ .env.example
+│  ├─ package.json
+│  └─ tsconfig.json
 ├─ database/
 │  ├─ demo-accounts.md
 │  ├─ scripts/               SQL runner and storage upload helpers
@@ -244,7 +323,6 @@ grants, `SECURITY DEFINER` RPCs, and Storage policies rather than by trusting th
 │     │  └─ manage-users/
 │     └─ snippets/           Schema, procedures, RLS, views, seed, storage
 ├─ docs/design/              ERD files
-├─ backend/                  Reserved for future API server
 └─ README.md
 ```
 
@@ -252,11 +330,12 @@ grants, `SECURITY DEFINER` RPCs, and Storage policies rather than by trusting th
 
 | Environment | Components | Notes |
 | --- | --- | --- |
-| Local development | Vite dev server (`http://localhost:5173`) + local Supabase (`http://127.0.0.1:54351`) | Config in [`frontend/.env`](frontend/.env.example), [`database/supabase/config.jsonc`](database/supabase/config.jsonc), and [`database/supabase/functions/.env.example`](database/supabase/functions/.env.example) |
-| Frontend production | Vercel static build with SPA rewrite | [`frontend/vercel.json`](frontend/vercel.json) rewrites all paths to `/index.html` for React Router |
-| Backend production | Hosted Supabase project | PostgreSQL + Auth + Storage + Edge Functions; SQL applied via [`database/scripts/run-snippets.js`](database/scripts/run-snippets.js) or dashboard snippets |
-| Secrets | Supabase anon key in frontend; service role and MyDigital ID client secret only in Edge Functions | Never expose service role or OIDC client secret in `VITE_*` variables |
-| Local Supabase ports | API `54351`, DB `54352`, Studio `54353` | Defined in [`database/supabase/config.jsonc`](database/supabase/config.jsonc) |
+| Local development | Vite dev server (`http://localhost:5173`) + Node API wrapper (`http://localhost:4000`) + local Supabase (`http://127.0.0.1:54351`) | Config in [`frontend/.env.example`](frontend/.env.example), [`backend/.env.example`](backend/.env.example), [`database/supabase/config.jsonc`](database/supabase/config.jsonc), and [`database/supabase/functions/.env.example`](database/supabase/functions/.env.example) |
+| Frontend production | Vercel static build with SPA rewrite | [`frontend/vercel.json`](frontend/vercel.json) rewrites all paths to `/index.html`; set `VITE_API_URL` to the deployed API base URL |
+| API wrapper production | Node.js host running `npm run build && npm start` from `backend/` | Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `FRONTEND_ORIGIN` (comma-separated Vercel/custom origins), and `PORT` |
+| Database/Auth/Storage production | Hosted Supabase project | PostgreSQL + Auth + Storage + Edge Functions; SQL applied via [`database/scripts/run-snippets.js`](database/scripts/run-snippets.js) or dashboard snippets |
+| Secrets | Supabase anon key in frontend (Auth only) and Node API; service role and MyDigital ID client secret only in Edge Functions | Never expose service role or OIDC client secret in `VITE_*` or backend environment variables |
+| Local ports | Frontend `5173`, Node API `4000`, Supabase API `54351`, DB `54352`, Studio `54353` | Defined in [`backend/.env.example`](backend/.env.example), [`frontend/vite.config.ts`](frontend/vite.config.ts), and [`database/supabase/config.jsonc`](database/supabase/config.jsonc) |
 
 ---
 
@@ -268,19 +347,23 @@ grants, `SECURITY DEFINER` RPCs, and Storage policies rather than by trusting th
 | --- | --- | --- |
 | Email/password sign-up | `supabase.auth.signUp`, then `TR_AUTH_USERS_NEW_PROFILE` creates a `PROFILES` row with role `R` | [`auth.tsx`](frontend/src/lib/auth/auth.tsx), [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql) |
 | Email/password sign-in | `supabase.auth.signInWithPassword`, load profile, reject deactivated accounts | [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
-| MyDigital ID SSO | Browser redirects to Keycloak/OIDC; Edge Function exchanges code with client secret, reads `nric`/`nama`, maps profile, returns magic-link `token_hash`; frontend calls `verifyOtp` | [`mydigitalid.ts`](frontend/src/lib/auth/mydigitalid.ts), [`MyDigitalIdCallbackPage.tsx`](frontend/src/pages/auth/MyDigitalIdCallbackPage.tsx), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
+| MyDigital ID SSO | Browser redirects to Keycloak/OIDC; frontend calls `POST /api/auth/mydigitalid/exchange`; the API proxies the Edge Function, which exchanges the code with the client secret, reads `nric`/`nama`, maps the profile and returns magic-link `token_hash`; frontend calls `verifyOtp` | [`mydigitalid.ts`](frontend/src/lib/auth/mydigitalid.ts), [`MyDigitalIdCallbackPage.tsx`](frontend/src/pages/auth/MyDigitalIdCallbackPage.tsx), [`auth.ts`](backend/src/routes/auth.ts), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
 | Demo SSO fallback | Explicit local demo identity page, enabled only by `VITE_MYDIGITALID_DEMO=true` and `MYDIGITALID_DEMO_MODE=true`; uses the same callback, state check, account mapping, and Supabase session flow | [`MyDigitalIdDemoPage.tsx`](frontend/src/pages/auth/MyDigitalIdDemoPage.tsx), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
-| Logout | Logs `sign_out` audit event, then `supabase.auth.signOut()` and clears local user state | [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
-| Session restore | `getSession()` on load plus `onAuthStateChange` listener refresh the app user | [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
+| Logout | Logs `sign_out` via `POST /api/me/session-events`, then `supabase.auth.signOut()` and clears local user state | [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
+| Session restore | `getSession()` on load plus `onAuthStateChange` listener refresh the app user via `GET /api/me` | [`auth.tsx`](frontend/src/lib/auth/auth.tsx), [`api.ts`](frontend/src/lib/api.ts) |
+| API request authorization | Every `/api` request attaches `Authorization: Bearer <access_token>`; the API verifies the JWT and forwards it to Supabase so RLS applies | [`api.ts`](frontend/src/lib/api.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
 | Role-based route protection | `RequireRole` redirects guests to `/login` and unauthorized roles to their own dashboard | [`RequireRole.tsx`](frontend/src/components/auth/RequireRole.tsx), [`routes.tsx`](frontend/src/routes.tsx) |
 
 ## Session persistence and token handling
 
-Supabase Auth issues short-lived JWT access tokens and rotating refresh tokens. `@supabase/supabase-js`
-persists the session in browser storage automatically:
+Supabase Auth issues short-lived JWT access tokens and rotating refresh tokens. The browser keeps
+an **Auth-only** `@supabase/supabase-js` client, which persists the session automatically. The
+Node API wrapper is stateless: it never stores sessions, verifies the JWT with Supabase Auth on
+requests that carry one, and forwards that same JWT to Supabase for table/RPC/Storage calls.
 
 ```ts
 // frontend/src/lib/supabase.ts
+// Used only for Auth session lifecycle; data calls go through frontend/src/lib/api.ts.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     auth: {
         persistSession: true,
@@ -304,8 +387,9 @@ the Supabase client, plus server-side database tracking:
 
 | Mechanism | Details | Evidence |
 | --- | --- | --- |
-| Browser session persistence | Supabase library stores the auth session under `localStorage` key `sb-<project-ref>-auth-token` | [`supabase.ts`](frontend/src/lib/supabase.ts), [`frontend/README.md`](frontend/README.md#browser-storage) |
+| Browser session persistence | Supabase Auth client stores the auth session under `localStorage` key `sb-<project-ref>-auth-token` | [`supabase.ts`](frontend/src/lib/supabase.ts), [`frontend/README.md`](frontend/README.md#browser-storage) |
 | Temporary OIDC state | `sessionStorage` key `mutiaraconnect.mydigitalid.pending` holds state, nonce, redirect URI, return path; removed on callback | [`frontend/src/lib/auth/mydigitalid.ts`](frontend/src/lib/auth/mydigitalid.ts) |
+| API request context | API verifies Bearer JWT and creates a per-request Supabase client with that token; userId comes from verified token, never from request body | [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts), [`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts) |
 | Sign-in/sign-out audit | `fn_log_session_event(p_action)` writes `sign_in` or `sign_out` into `AUDIT_LOGS`; only those actions are accepted | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql) |
 | Immediate deactivation | `FN_SET_USER_ACTIVE(false)` sets `IS_ACTIVE=false` and deletes all `auth.sessions` rows for the user; `FN_CURRENT_ROLE()` returns `NULL` for inactive profiles so RLS denies even unexpired JWTs | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql) |
 | Token refresh | `autoRefreshToken: true` and refresh-token rotation in Supabase config | [`supabase.ts`](frontend/src/lib/supabase.ts), [`config.jsonc`](database/supabase/config.jsonc) |
@@ -329,9 +413,10 @@ const { data, error } = await supabase.auth.signInWithPassword({
     email: cleanEmail,
     password,
 });
-if (error || !data.user) throw new AuthError("Incorrect email or password.");
-
-const profile = await fetchProfileAndPremises(data.user.id);
+if (error || !data.user) {
+    throw new AuthError("Incorrect email or password.");
+}
+const profile = await fetchProfileAndPremises(); // GET /api/me with the Bearer JWT
 if (!profile) {
     await supabase.auth.signOut();
     throw new AuthError("Could not load your account profile. Please try again.");
@@ -341,7 +426,8 @@ if (profile.active === false) {
     throw new AuthError("This account has been deactivated.");
 }
 setUserState(profile);
-await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+// Record sign-in in AUDIT_LOGS via the API/DB RPC (best effort).
+await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
 ```
 
 Full file: [`frontend/src/lib/auth/auth.tsx`](frontend/src/lib/auth/auth.tsx).
@@ -353,7 +439,7 @@ Full file: [`frontend/src/lib/auth/auth.tsx`](frontend/src/lib/auth/auth.tsx).
 async signOut() {
     try {
         if (user?.id) {
-            await supabase.rpc("fn_log_session_event", { p_action: "sign_out" });
+            await apiPost("/me/session-events", { action: "sign_out" });
         }
     } catch {
         // Best-effort audit log before clearing session.
@@ -367,13 +453,21 @@ async signOut() {
 
 ```ts
 // frontend/src/lib/auth/auth.tsx (excerpt)
-const { data, error } = await supabase.functions.invoke<{ token_hash?: string; error?: string }>(
-    "mydigitalid-auth",
-    { body: { code, demo: pending.demo } },
-);
-if (error) throw new AuthError(await readFunctionError(error, "MyDigitalID sign-in failed."));
-if (!data?.token_hash) throw new AuthError(data?.error ?? "MyDigitalID sign-in failed.");
+let data: { token_hash?: string; error?: string };
+try {
+    // The API proxies the Edge Function that holds the client secret and returns a token hash.
+    data = await apiPost<{ token_hash?: string; error?: string }>("/auth/mydigitalid/exchange", {
+        code,
+        demo: pending.demo,
+    });
+} catch (error) {
+    throw new AuthError(apiErrorMessage(error, "MyDigitalID sign-in failed. Please try again."));
+}
+if (!data?.token_hash) {
+    throw new AuthError(data?.error ?? "MyDigitalID sign-in failed. Please try again.");
+}
 
+// Open the Supabase Auth session for the mapped account.
 const { data: verified, error: verifyError } = await supabase.auth.verifyOtp({
     token_hash: data.token_hash,
     type: "magiclink",
@@ -383,7 +477,7 @@ if (verifyError || !verified.user) {
 }
 ```
 
-The Edge Function keeps the MyDigital ID client secret server-side:
+The API route forwards to the Edge Function, which keeps the MyDigital ID client secret server-side:
 
 ```ts
 // database/supabase/functions/mydigitalid-auth/index.ts (excerpt)
@@ -399,6 +493,41 @@ const tokenRes = await fetch(`${realmBase}/token`, {
     }).toString(),
 });
 ```
+
+### API request authentication and JWT forwarding
+
+```ts
+// frontend/src/lib/api.ts (excerpt) — browser sends only domain route + body
+const { data } = await supabase.auth.getSession();
+const token = data.session?.access_token;
+const headers: Record<string, string> = {};
+if (token) headers.Authorization = `Bearer ${token}`;
+if (options.body !== undefined) headers["Content-Type"] = "application/json";
+
+const response = await fetch(`${API_BASE}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+});
+```
+
+```ts
+// backend/src/middleware/auth.ts (excerpt) — verify JWT and scope every query to the caller
+const { data, error } = await anonSupabase.auth.getUser(token);
+if (error || !data.user) {
+    next(new HttpError(401, "Your session is invalid or has expired. Please sign in again.", "UNAUTHENTICATED"));
+    return;
+}
+
+req.auth = {
+    userId: data.user.id,
+    email: data.user.email ?? null,
+    token,
+    db: createUserClient(token), // Supabase client carries Authorization: Bearer <token>
+};
+```
+
+Files: [`frontend/src/lib/api.ts`](frontend/src/lib/api.ts), [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts), [`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts).
 
 ### Role-based route protection
 
@@ -468,14 +597,15 @@ END IF;
 
 | Control | Implementation | Evidence |
 | --- | --- | --- |
-| RBAC + Row-Level Security | Role checks in PostgreSQL policies; RLS enabled on all tables; frontend guards are only UX-level | [`4.0-rls-general.sql`](database/supabase/snippets/4-rls/4.0-rls-general.sql), [`4.1-rls-auth.sql`](database/supabase/snippets/4-rls/4.1-rls-auth.sql), [`RequireRole.tsx`](frontend/src/components/auth/RequireRole.tsx) |
+| RBAC + Row-Level Security | API verifies JWT and forwards it; role checks in PostgreSQL policies; RLS enabled on all tables; frontend guards are only UX-level | [`auth.ts`](backend/src/middleware/auth.ts), [`4.0-rls-general.sql`](database/supabase/snippets/4-rls/4.0-rls-general.sql), [`4.1-rls-auth.sql`](database/supabase/snippets/4-rls/4.1-rls-auth.sql), [`RequireRole.tsx`](frontend/src/components/auth/RequireRole.tsx) |
 | Password hashing & policy | Supabase Auth stores bcrypt hashes; password policy + refresh-token rotation + JWT expiry configured | [`config.jsonc`](database/supabase/config.jsonc), [`7-insert-data.sql`](database/supabase/snippets/7-insert-data.sql) |
-| Input validation & sanitization | Client trims/normalizes input; database `CHECK` constraints and RPC validation reject bad values | [`1-create-tables.sql`](database/supabase/snippets/1-create-tables.sql), [`3.4-procedure-ticket.sql`](database/supabase/snippets/3-procedures/3.4-procedure-ticket.sql) |
-| SQL injection prevention | Parameterized supabase-js/PostgREST calls and typed RPC parameters; no dynamic SQL in app-facing functions; `search_path` pinned | [`3.0-procedure-general.sql`](database/supabase/snippets/3-procedures/3.0-procedure-general.sql), [`4.0-rls-general.sql`](database/supabase/snippets/4-rls/4.0-rls-general.sql) |
+| Input validation & sanitization | Client trims/normalizes input; API validates every body/query with Zod; database `CHECK` constraints and RPC validation reject bad values | [`backend/src/routes/tickets.ts`](backend/src/routes/tickets.ts), [`backend/src/lib/http.ts`](backend/src/lib/http.ts), [`1-create-tables.sql`](database/supabase/snippets/1-create-tables.sql), [`3.4-procedure-ticket.sql`](database/supabase/snippets/3-procedures/3.4-procedure-ticket.sql) |
+| SQL injection prevention | Typed Supabase query builder/RPC parameters on the server; browser supplies no table/column/filter names; no dynamic SQL in app-facing functions; `search_path` pinned | [`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts), [`3.0-procedure-general.sql`](database/supabase/snippets/3-procedures/3.0-procedure-general.sql), [`4.0-rls-general.sql`](database/supabase/snippets/4-rls/4.0-rls-general.sql) |
+| Schema hiding / API boundary | Browser calls stable domain routes and receives camelCase DTOs; no `.from`, `.rpc`, `.storage`, `functions.invoke` or Edge Function path in frontend code | [`frontend/src/lib/api.ts`](frontend/src/lib/api.ts), [`backend/src/routes/`](backend/src/routes), [`backend/src/mappers.ts`](backend/src/mappers.ts) |
 | XSS mitigation | React escapes rendered values; user content is not injected as HTML; sole raw HTML usage is shadcn chart CSS variables | [`chart.tsx`](frontend/src/components/ui/chart.tsx), page/component files under [`frontend/src/`](frontend/src) |
-| Least privilege & privilege escalation prevention | New profiles always role `R`; users can update only safe columns; role/status changes require super admin RPC; guard trigger blocks self-escalation | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql), [`4.1-rls-auth.sql`](database/supabase/snippets/4-rls/4.1-rls-auth.sql) |
-| Private file access control | Private buckets, MIME/size limits, per-owner Storage policies, short-lived signed URLs | [`8-storage.sql`](database/supabase/snippets/8-storage.sql), [`supabase.ts`](frontend/src/lib/supabase.ts) |
-| CSRF / cross-origin protection | Supabase API auth uses `Authorization: Bearer` tokens, not ambient cookies, so classic cookie CSRF does not apply; Edge Function CORS is restricted to `FRONTEND_URL` | [`supabase.ts`](frontend/src/lib/supabase.ts), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
+| Least privilege & privilege escalation prevention | New profiles always role `R`; users can update only safe columns; role/status changes require super admin RPC; guard trigger blocks self-escalation; API never holds a service-role key | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql), [`4.1-rls-auth.sql`](database/supabase/snippets/4-rls/4.1-rls-auth.sql), [`backend/src/config.ts`](backend/src/config.ts) |
+| Private file access control | Private buckets, MIME/size limits, per-owner Storage policies, short-lived signed URLs, server-side upload validation/cleanup | [`8-storage.sql`](database/supabase/snippets/8-storage.sql), [`backend/src/lib/files.ts`](backend/src/lib/files.ts), [`backend/src/lib/storage.ts`](backend/src/lib/storage.ts) |
+| CSRF / cross-origin protection | Bearer tokens rather than ambient cookies; Node API CORS allow-list + per-IP rate limit + no-store headers; Edge Function CORS restricted to `FRONTEND_URL` | [`backend/src/index.ts`](backend/src/index.ts), [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
 | Audit logging | Append-only `AUDIT_LOGS` written by triggers/definer functions; includes session and privileged actions | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql), [`4.6-rls-notification-audit.sql`](database/supabase/snippets/4-rls/4.6-rls-notification-audit.sql) |
 | Transport security | Hosted Supabase and Vercel terminate HTTPS/TLS; local Supabase config has TLS disabled for development only | [`config.jsonc`](database/supabase/config.jsonc), [`vercel.json`](frontend/vercel.json) |
 
@@ -562,16 +692,38 @@ if (verifyError) throw new AuthError("Your current password is incorrect.");
 const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
 if (updateError) throw new AuthError(getSupabaseErrorMessage(updateError, "Could not save your new password."));
 
-await supabase.rpc("fn_note_password_changed");
+await apiPost("/me/password-changed").catch(() => undefined);
 ```
 
 ## 3. Input validation and sanitization
 
-Validation happens at three levels:
+Validation happens at four levels:
 
 1. **Client normalizes input** — email lowercased/trimmed, IC digits-only, names trimmed.
-2. **Database constraints** enforce allowed values, lengths, and ranges.
-3. **Server-side RPC functions** validate every submitted field before writing.
+2. **API wrapper validates requests with Zod** — every route parses body/query values before touching Supabase; failures return HTTP 400 with a safe message.
+3. **Database constraints** enforce allowed values, lengths, and ranges.
+4. **Server-side RPC functions** validate every submitted field before writing.
+
+API validation example from [`backend/src/routes/tickets.ts`](backend/src/routes/tickets.ts):
+
+```ts
+const submitSchema = z.object({
+    email: z.string().max(254).optional(),
+    category: ticketCategory,
+    description: z.string().trim().min(1, "Description is required.").max(2000),
+    location: z.string().trim().min(1, "Location is required.").max(200),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    premise: z.string().trim().max(200).optional(),
+    premiseId: z.string().trim().max(100).optional(),
+    photos: z.array(z.string().min(1)).max(5).optional(),
+});
+
+const input = parseBody(submitSchema, req.body);
+```
+
+[`backend/src/lib/http.ts`](backend/src/lib/http.ts) centralizes parsing/error handling, and
+[`backend/src/lib/files.ts`](backend/src/lib/files.ts) validates upload data URLs by MIME type and byte size.
 
 Database constraints from [`database/supabase/snippets/1-create-tables.sql`](database/supabase/snippets/1-create-tables.sql):
 
@@ -605,18 +757,38 @@ END IF;
 
 ## 4. SQL injection prevention and parameterized queries
 
-The frontend does not concatenate SQL strings. It calls Supabase/PostgREST with parameters, and RPC
-functions receive typed arguments:
+The browser only sends domain JSON to the API; table names, column lists, filters and RPC names
+never appear in frontend code or network requests. Inside `backend/`, Supabase/PostgREST query
+builder calls and typed RPC arguments are used; no SQL strings are concatenated:
 
 ```ts
-// frontend/src/lib/auth/auth.tsx
-const { data: profile } = await supabase
+// frontend/src/lib/tickets/tickets.ts — browser sends only a DTO request
+const ticket = await apiPost<Ticket>("/tickets", {
+    category: input.category,
+    description: input.description.trim(),
+    location: input.location.trim(),
+    latitude: input.latitude,
+    longitude: input.longitude,
+});
+```
+
+```ts
+// backend/src/routes/account.ts — server-side parameterized query
+const { data: profile, error } = await db
     .from("profiles")
-    .select("profile_id, email, role, disp_name, ic, ...")
+    .select("profile_id, email, role, disp_name, ic, gender, mydigital_id, is_active, notif_paused, created_at, updated_at")
     .eq("profile_id", userId)
     .maybeSingle();
 
-await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+// backend/src/routes/tickets.ts — typed RPC parameters
+const { data: ticketIdData, error } = await db.rpc("fn_submit_ticket", {
+    p_category: input.category,
+    p_location: input.location,
+    p_description: input.description,
+    p_latitude: input.latitude,
+    p_longitude: input.longitude,
+    p_premise_id: premiseId,
+});
 ```
 
 ```sql
@@ -695,7 +867,10 @@ END IF;
 ## 7. Private file storage and signed URLs
 
 Storage buckets use size and MIME restrictions, and private files require ownership or admin role.
-The app creates short-lived signed URLs for private buckets:
+The browser uploads base64 data to API routes; [`backend/src/lib/files.ts`](backend/src/lib/files.ts)
+validates MIME type and byte size, then the API uploads using the caller's JWT-scoped Supabase
+client and removes orphaned files when a database RPC rejects. Private URLs are signed server-side
+with the same user-scoped client, so bucket names and storage paths stay out of frontend code:
 
 ```sql
 -- database/supabase/snippets/8-storage.sql
@@ -718,46 +893,117 @@ CREATE POLICY ticket_photos_read ON storage.objects
 ```
 
 ```ts
-// frontend/src/lib/supabase.ts
-export async function createSignedUrls(
+// backend/src/lib/storage.ts — private bucket names and signing happen server-side
+export async function signedUrls(
+    db: SupabaseClient,
     bucket: "ticket-photos" | "business-documents",
     paths: string[],
     expiresInSeconds = 3600,
 ): Promise<Record<string, string>> {
-    const unique = Array.from(new Set(paths.filter(Boolean)));
+    const unique = [...new Set(paths.filter((path) => typeof path === "string" && path.length > 0))];
     if (unique.length === 0) return {};
-    const { data, error } = await supabase.storage.from(bucket).createSignedUrls(unique, expiresInSeconds);
+    const { data, error } = await db.storage.from(bucket).createSignedUrls(unique, expiresInSeconds);
+    if (error || !data) {
+        console.error("[storage-signed-urls]", error);
+        return {};
+    }
     ...
 }
 ```
 
-## 8. CSRF, CORS, and transport notes
-
-- Supabase Auth uses `Authorization: Bearer <jwt>` headers rather than ambient cookies, so
-  traditional cookie-based CSRF does not apply. The trade-off is that the Supabase session token is
-  stored in `localStorage`, which is why XSS prevention and dependency hygiene matter.
-- The `mydigitalid-auth` Edge Function restricts CORS to `FRONTEND_URL`:
-
 ```ts
-// database/supabase/functions/mydigitalid-auth/index.ts
-const CORS_HEADERS = {
-    "Access-Control-Allow-Origin": Deno.env.get("FRONTEND_URL") ?? "*",
-    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+// backend/src/routes/business.ts — browser calls domain endpoints, not Storage directly
+businessRouter.post("/documents", async (req, res) => {
+    const auth = requireAuth(req);
+    const body = parseBody(uploadsSchema, req.body);
+    const docs = await uploadBusinessDocuments(auth.db, auth.userId, body.files);
+    res.status(201).json(docs);
+});
 ```
 
+Files: [`backend/src/lib/storage.ts`](backend/src/lib/storage.ts),
+[`backend/src/routes/business.ts`](backend/src/routes/business.ts),
+[`backend/src/routes/tickets.ts`](backend/src/routes/tickets.ts), [`backend/src/lib/files.ts`](backend/src/lib/files.ts).
+
+## 8. CSRF, CORS, and transport notes
+
+- Browser → Node API and browser → Supabase Auth both use `Authorization: Bearer <jwt>` headers
+  rather than ambient cookies, so traditional cookie-based CSRF does not apply. The trade-off is
+  that the Supabase session token is stored in `localStorage`, which is why XSS prevention and
+  dependency hygiene matter.
+- The Node API allows only configured frontend origins (`FRONTEND_ORIGIN`, comma-separated),
+  accepts only the required methods/headers, and applies a per-IP rate limit plus no-store headers
+  on `/api` responses:
+
+```ts
+// backend/src/index.ts (excerpt)
+app.use(
+    cors({
+        origin(origin, callback) {
+            if (!origin || config.frontendOrigins.includes(origin)) {
+                callback(null, true);
+                return;
+            }
+            callback(new HttpError(403, "Origin is not allowed.", "CORS_REJECTED"));
+        },
+        methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allowedHeaders: ["Authorization", "Content-Type"],
+    }),
+);
+
+app.use("/api", rateLimit({ windowMs: 60_000, max: 300 }));
+app.use("/api", attachAuth);
+```
+
+- The `mydigitalid-auth` Edge Function also restricts its direct CORS to `FRONTEND_URL`; the
+  browser now reaches it only through the API proxy route: `POST /api/auth/mydigitalid/exchange`.
+- Request bodies are capped (40 MB JSON for up to five base64 documents); upload MIME/size limits
+  are enforced again in [`backend/src/lib/files.ts`](backend/src/lib/files.ts).
 - Hosted Vercel/Supabase deployments serve over HTTPS. Local Supabase TLS is disabled in
-  `config.jsonc` for development; do not treat local HTTP as production transport.
+  `config.jsonc` for development; deploy the Node API behind HTTPS in production and never treat
+  local HTTP as production transport.
+
+## 9. API wrapper boundary and schema hiding
+
+The API wrapper prevents database structure details from reaching the browser while preserving
+RLS and database-side validation:
+
+| Concern | How the wrapper handles it |
+| --- | --- |
+| Table/view/column names | React services call domain routes (`/tickets`, `/announcements`, `/business/applications`) and receive camelCase DTOs defined in [`backend/src/domain.ts`](backend/src/domain.ts); mapping from snake_case rows happens in [`backend/src/mappers.ts`](backend/src/mappers.ts) |
+| RPC names and parameters | Frontend never calls `.rpc()`; route modules in [`backend/src/routes/`](backend/src/routes) call the `fn_*` functions with validated parameters |
+| Storage bucket names/paths | Uploads and signed URLs go through `/api/business/documents*` and `/api/tickets`; the API handles buckets and returns only document URLs or signed download URLs |
+| Edge Function paths | `/api/auth/mydigitalid/exchange` and `/api/admin/users/invite` proxy `mydigitalid-auth` and `manage-users` server-side |
+| JWT and identity | [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts) verifies the token via Supabase Auth; `userId` comes from `auth.uid()` in the database, never from a client-supplied profile ID |
+| Error details | [`backend/src/lib/http.ts`](backend/src/lib/http.ts) logs raw Supabase errors server-side; user-facing `RAISE EXCEPTION` messages pass through, while constraint/RLS/internal errors return a generic message |
+| Authorization | Per-request Supabase client carries the user's JWT ([`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts)); all RLS policies, column grants, RPC role checks and Storage policies still execute |
+
+The migration removed all direct data calls from the frontend. Only Supabase Auth lifecycle methods
+remain in [`frontend/src/lib/supabase.ts`](frontend/src/lib/supabase.ts) and
+[`frontend/src/lib/auth/auth.tsx`](frontend/src/lib/auth/auth.tsx). This is defence in depth and
+schema hiding, not a replacement for RLS: Supabase Auth is still directly reachable by design, and
+the anon key remains public for Auth.
+
+Verification performed locally after the change:
+
+- `cd backend && npm run typecheck && npm run build` — passed.
+- `cd frontend && npm run build` — passed.
+- API smoke tests against the local Supabase instance: `/health`, `/api/lrt`, `/api/announcements`,
+  `/api/closures`, `/api/schedules`, `/api/premises`, `/api/tickets/resolved` returned 200;
+  unauthenticated `/api/me` and `/api/tickets` returned 401; authenticated admin/business endpoints
+  returned the same domain data as before; `/api/announcements` responses contained no snake_case
+  schema keys (`announcement_id`, `published_at`, `letter_path`, etc.).
 
 ## Security verification / proof checklist
 
 | Proof | What to show |
 | --- | --- |
-| RLS blocks cross-user access | Sign in as resident A and query resident B's profile/tickets; PostgREST returns no rows |
+| RLS blocks cross-user access | Sign in as resident A and call `/api/me` or `/api/tickets`; API forwards A's JWT and RLS returns only A's rows |
 | Column-grant protection | Attempt to update `profiles.role` or `is_active` from a normal user session; update is rejected |
 | Role escalation blocked | Register a user with `role: "S"` in metadata; resulting `PROFILES.ROLE` is still `R` |
-| Guest protection | Query private tables as `anon`; access is denied |
+| Guest protection | Call `/api/me` or `/api/tickets` without a token; API returns 401; public routes use anon RLS only |
+| Schema hiding proof | Search `frontend/src` for direct Supabase data calls (`.from("`, `.rpc(`, `.storage.from(`, `functions.invoke`): none remain; only Auth methods and `/api/...` helper calls are present. Inspect browser network requests during a page load: only domain routes and DTO fields are visible |
+| API validation proof | Send invalid JSON/invalid category/short message to API routes; Zod returns 400 before Supabase is called |
 | Validation proof | Submit invalid ticket category/length or out-of-range coordinates; RPC raises error and inserts nothing |
 | SQLi proof | Send quotes/SQL syntax in search or form fields; values are treated as data, no SQL execution |
 | Storage protection | Try reading another user's private ticket photo without admin access; policy denies it |

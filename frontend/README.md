@@ -16,7 +16,17 @@ npm -v
 
 ## Getting started
 
-Run these commands from this folder (`frontend/`):
+The SPA loads all database, RPC, Storage and Edge Function data through the Node API wrapper in
+`../backend`. Start that API first (see the root [`README.md`](../README.md#running-locally)):
+
+```bash
+cd ../backend
+cp .env.example .env   # set SUPABASE_URL and SUPABASE_ANON_KEY
+npm install
+npm run dev            # http://localhost:4000
+```
+
+Then run these commands from this folder (`frontend/`):
 
 1. Install dependencies:
 
@@ -30,9 +40,10 @@ Run these commands from this folder (`frontend/`):
    cp .env.example .env
    ```
 
-   Then open `.env` and fill in the keys you need (see [Environment variables](#environment-variables)).
-   All keys are optional: without `VITE_GOOGLE_MAPS_API_KEY` the map shows a "no API key" hint, and
-   without `VITE_ORS_API_KEY` shop routes are unavailable.
+   Then fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supabase Auth and any optional
+   keys you need (see [Environment variables](#environment-variables)). Without
+   `VITE_GOOGLE_MAPS_API_KEY` the map shows a "no API key" hint, and without `VITE_ORS_API_KEY`
+   shop routes are unavailable.
 
 3. Start the dev server:
 
@@ -42,7 +53,9 @@ Run these commands from this folder (`frontend/`):
 
 4. Open the printed URL (default <http://localhost:5173>) in your browser.
 
-The dev server hot-reloads on save. Press `Ctrl+C` to stop it.
+In local development `VITE_API_URL` can stay empty: the browser calls `/api` and Vite proxies it
+to `http://localhost:4000` (override with `VITE_API_PROXY_TARGET` if needed). The dev server
+hot-reloads on save. Press `Ctrl+C` to stop it.
 
 ## Available scripts
 
@@ -68,9 +81,16 @@ Create `frontend/.env` (copied from `.env.example`). Vite only exposes variables
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
+| `VITE_API_URL` | No (local) / Yes (production) | `/api` | Base URL of the Node API wrapper. Leave empty locally to use the Vite proxy; set to the deployed API base URL (for example `https://api.example.com/api`) in production. |
+| `VITE_SUPABASE_URL` | Yes | — | Supabase project URL, used by the browser **only** for Supabase Auth session lifecycle. |
+| `VITE_SUPABASE_ANON_KEY` | Yes | — | Supabase anon key for the Auth-only browser client. Never put the service-role key in `VITE_*`. |
 | `VITE_GOOGLE_MAPS_API_KEY` | No | — | Google Maps JavaScript API key. Powers the map views and the shop location picker. Enable **Maps JavaScript API** and **Geocoding API** for the key at <https://console.cloud.google.com/google/maps-apis>. |
 | `VITE_ANNOUNCEMENTS_EVENT` | No | `mutiaraconnect:announcements-changed` | Name of the custom browser event fired when announcements change, so the navbar bell and announcements page refresh in real time. |
 | `VITE_ORS_API_KEY` | No | — | OpenRouteService key (free, <https://openrouteservice.org/dev/#/signup>). Plans driving routes to shops on the map that avoid fully closed roads. Without it the map still works but shows no routes. |
+| `VITE_MYDIGITALID_BASE_URL` | No | `https://sso.digital-id.my` | MyDigital ID OIDC base URL. |
+| `VITE_MYDIGITALID_REALM` | No | `mydid` | MyDigital ID Keycloak realm. |
+| `VITE_MYDIGITALID_CLIENT_ID` | No | — | Public MyDigital ID OIDC client id (client secret stays in the Edge Function). |
+| `VITE_MYDIGITALID_DEMO` | No | `false` | Enables the local demo SSO page when paired with `MYDIGITALID_DEMO_MODE=true` on `mydigitalid-auth`; never enable in production. |
 
 `.env` is git-ignored — never commit real keys.
 
@@ -79,24 +99,23 @@ Create `frontend/.env` (copied from `.env.example`). Vite only exposes variables
 | Storage | Key | Used for |
 | --- | --- | --- |
 | `localStorage` | `mutiaraconnect.theme` | Light/dark theme preference, read before first paint by `index.html` and managed in `src/lib/settings/settings.tsx`. |
-| `localStorage` | `sb-<project-ref>-auth-token` (library default, derived from the Supabase URL) | Supabase Auth session (access and refresh tokens), persisted by `@supabase/supabase-js`. |
+| `localStorage` | `sb-<project-ref>-auth-token` (library default, derived from the Supabase URL) | Supabase Auth session (access and refresh tokens), persisted by the Auth-only `@supabase/supabase-js` client. Data calls go through the Node API with this JWT as a Bearer token. |
 | `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary MyDigital ID OAuth state, nonce, redirect URI and return path; removed when the callback completes. |
 | Cookies | — | The app does not set any cookies. |
 
 ## Demo accounts
 
-The seed data ships with one account per role in `src/data/users.json`. If you change the
-seed passwords, update this table.
+The seed accounts are documented in [`database/demo-accounts.md`](../database/demo-accounts.md).
+Sign in with the full email address and password; the seed password is `Mutiara@12345` for all
+four local/demo accounts (stored as a bcrypt hash by Supabase Auth). Never ship these accounts to
+production.
 
-| Role | Email | IC |
-| --- | --- | --- |
-| Resident | `resident@example.com` | `900101-07-0001` |
-| Business owner | `business@example.com` | `850505-07-0002` |
-| Admin | `admin@example.com` | `880808-07-0003` |
-| Super admin | `superadmin@example.com` | `800303-07-0004` |
-
-Sign in with either the email or the IC number plus the account password. The password for the demo
-accounts is stored as a bcrypt hash in `src/data/users.json`.
+| Role | Email |
+| --- | --- |
+| Resident | `resident@example.com` |
+| Business owner | `business@example.com` |
+| Admin | `admin@example.com` |
+| Super admin | `superadmin@example.com` |
 
 ## Project structure
 
@@ -115,14 +134,17 @@ accounts is stored as a bcrypt hash in `src/data/users.json`.
 │  │  └─ ui/            shadcn/ui primitives (button, input, ...)
 │  ├─ data/             Seed JSON (users, tickets, closures, schedule, announcements)
 │  ├─ hooks/            Reusable React hooks
-│  ├─ lib/              Data + logic layer (auth, tickets, admin, maps, business, settings)
+│  ├─ lib/              API client + Auth-only Supabase client + feature services/maps/settings
 │  ├─ pages/            Route-level pages
 │  ├─ types/            Shared TypeScript types
 │  └─ routes.tsx        Single source of truth for URLs and navigation
 ├─ .env.example         Template for local environment variables
 ├─ components.json      shadcn/ui configuration
-└─ vite.config.ts       Vite config (dev server, @ alias, plugins)
+└─ vite.config.ts       Vite config (dev server, @ alias, plugins, /api proxy)
 ```
+
+The API wrapper is a sibling project in [`../backend/`](../backend). It is the only code that
+queries Supabase tables/views, calls RPCs, accesses Storage or invokes Edge Functions.
 
 ## Tech stack
 
@@ -142,5 +164,8 @@ accounts is stored as a bcrypt hash in `src/data/users.json`.
 - Add or change URLs in `src/routes.tsx` only; use the exported `PATHS` everywhere else.
 - Keep browser-storage access inside `src/lib/*`; components should not read `localStorage`
   directly.
+- All data access goes through [`src/lib/api.ts`](src/lib/api.ts) domain endpoints. Do not add direct
+  Supabase `.from()`, `.rpc()`, `.storage` or `functions.invoke` calls to the frontend; add or adjust
+  a route in the Node API wrapper instead.
 
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for branching, commit, and pull request guidelines.

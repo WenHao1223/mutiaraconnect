@@ -1,16 +1,10 @@
 import { useSyncExternalStore } from "react";
+import { apiGet } from "@/lib/api";
 import { distanceInKm } from "@/lib/maps/geo";
 import type { Coordinates } from "@/lib/maps/maps";
-import {
-    mapLrtLine,
-    mapLrtStation,
-    type DbLrtLineRow,
-    type DbLrtStationRow,
-} from "@/lib/mappers";
-import { assertNoError, supabase } from "@/lib/supabase";
 import type { LrtLineInfo, LrtLineSegment, LrtStation } from "@/types/lrt";
 
-/** Shared mutable cache references kept in sync with Supabase LRT_LINES / LRT_STATIONS. */
+/** Shared mutable cache references kept in sync with GET /api/lrt. */
 export const LRT_LINES: LrtLineInfo[] = [];
 let stationsCache: LrtStation[] = [];
 let loaded = false;
@@ -31,7 +25,7 @@ export function subscribeLrtData(listener: () => void): () => void {
     };
 }
 
-/** Load LRT lines and stations from Supabase. Concurrent callers share one request. */
+/** Load LRT lines and stations from the API. Concurrent callers share one request. */
 export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]; stations: LrtStation[] }> {
     if (loaded && !force) {
         return { lines: LRT_LINES, stations: stationsCache };
@@ -40,25 +34,9 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
         return loadingPromise;
     }
     loadingPromise = (async () => {
-        const [linesRes, stationsRes] = await Promise.all([
-            supabase
-                .from("lrt_lines")
-                .select("line_id, name, badge, color")
-                .order("line_id", { ascending: true }),
-            supabase
-                .from("lrt_stations")
-                .select(
-                    "station_id, code, name, line_id, zone, area, structure_type, status, progress, current_phase, target_completion, description, landmark, facilities, latitude, longitude, svg_x, svg_y, label_position",
-                )
-                .order("code", { ascending: true }),
-        ]);
-        assertNoError(linesRes.error, "Could not load LRT lines.");
-        assertNoError(stationsRes.error, "Could not load LRT stations.");
-
-        const lines = ((linesRes.data ?? []) as DbLrtLineRow[]).map(mapLrtLine);
-        const stations = ((stationsRes.data ?? []) as DbLrtStationRow[]).map(mapLrtStation);
-        LRT_LINES.splice(0, LRT_LINES.length, ...lines);
-        stationsCache = stations;
+        const response = await apiGet<{ lines: LrtLineInfo[]; stations: LrtStation[] }>("/lrt");
+        LRT_LINES.splice(0, LRT_LINES.length, ...response.lines);
+        stationsCache = response.stations;
         loaded = true;
         emit();
         return { lines: LRT_LINES, stations: stationsCache };
@@ -68,7 +46,7 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
     return loadingPromise;
 }
 
-/** React hook that keeps consumers updated once Supabase LRT data finishes loading. */
+/** React hook that keeps consumers updated once LRT data finishes loading. */
 export function useLrtData() {
     const version = useSyncExternalStore(
         subscribeLrtData,

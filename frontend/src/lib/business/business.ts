@@ -1,22 +1,18 @@
 import { activeClosures } from "@/lib/admin/closures";
 import { readSchedule } from "@/lib/admin/schedule";
-import {
-    mapBusinessApplication,
-    mapPremise,
-    type DbApplicationDocument,
-    type DbApplicationQueueRow,
-    type DbPremiseRow,
-    type ExtendedBusinessApplication,
-} from "@/lib/mappers";
-import { assertNoError, createSignedUrls, sanitizeStorageFileName, supabase } from "@/lib/supabase";
+import { apiDelete, apiGet, apiPost, fileToDataUrl } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { tone } from "@/lib/tones";
-import type { ApplicationStatus, BusinessApplication, BusinessType } from "@/types/business";
+import type {
+    ApplicationDocument,
+    ApplicationStatus,
+    BusinessApplication,
+    BusinessType,
+    ExtendedBusinessApplication,
+} from "@/types/business";
 import type { ClosureKind, RoadClosure } from "@/types/road-closure";
 import type { ConstructionSchedule } from "@/types/schedule";
 import type { BusinessProfile } from "@/types/user";
-
-const APPLICATION_SELECT =
-    "application_id, kind, status, applicant_id, applicant_name, applicant_email, business_name, reg_no, business_type, contact_phone, premise_address, latitude, longitude, submitted_at, rejection_reason, reviewed_by_name, reviewed_at, documents";
 
 let applicationsCache: ExtendedBusinessApplication[] = [];
 let ownPremisesCache: BusinessProfile[] = [];
@@ -48,7 +44,7 @@ export const applicationStatusMeta: Record<ApplicationStatus, { label: string; b
     rejected: { label: "Rejected", badge: tone.danger },
 };
 
-/** Load applications visible to the signed-in user from V_APPLICATION_QUEUE (own or admin queue). */
+/** Load applications visible to the signed-in user from GET /business/applications (own or admin queue). */
 export async function loadApplications(): Promise<ExtendedBusinessApplication[]> {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
@@ -56,12 +52,7 @@ export async function loadApplications(): Promise<ExtendedBusinessApplication[]>
         emit();
         return applicationsCache;
     }
-    const { data, error } = await supabase
-        .from("v_application_queue")
-        .select(APPLICATION_SELECT)
-        .order("submitted_at", { ascending: false });
-    assertNoError(error, "Could not load business applications.");
-    applicationsCache = ((data ?? []) as DbApplicationQueueRow[]).map(mapBusinessApplication);
+    applicationsCache = await apiGet<ExtendedBusinessApplication[]>("/business/applications");
     emit();
     return applicationsCache;
 }
@@ -69,20 +60,12 @@ export async function loadApplications(): Promise<ExtendedBusinessApplication[]>
 /** Load active premises owned by the current signed-in user. */
 export async function loadOwnPremises(): Promise<BusinessProfile[]> {
     const { data: sessionData } = await supabase.auth.getSession();
-    const userId = sessionData.session?.user?.id;
-    if (!userId) {
+    if (!sessionData.session?.user?.id) {
         ownPremisesCache = [];
         emit();
         return ownPremisesCache;
     }
-    const { data, error } = await supabase
-        .from("business_premises")
-        .select("premise_id, owner_id, name, reg_no, business_type, address, latitude, longitude, is_active, created_at")
-        .eq("owner_id", userId)
-        .eq("is_active", true)
-        .order("created_at", { ascending: true });
-    assertNoError(error, "Could not load your business premises.");
-    ownPremisesCache = ((data ?? []) as DbPremiseRow[]).map(mapPremise);
+    ownPremisesCache = await apiGet<BusinessProfile[]>("/business/premises");
     emit();
     return ownPremisesCache;
 }
@@ -134,44 +117,29 @@ export function applicationForPremise(
     );
 }
 
-/** Upload supporting files to private `business-documents/<userId>/<file>`. */
-export async function uploadApplicationDocuments(files: File[]): Promise<DbApplicationDocument[]> {
+async function encodeFiles(files: File[]): Promise<Array<{ name: string; dataUrl: string }>> {
+    return Promise.all(
+        files.map(async (file) => ({
+            name: file.name,
+            dataUrl: await fileToDataUrl(file),
+        })),
+    );
+}
+
+/** Upload supporting files through the API to the private business-documents bucket. */
+export async function uploadApplicationDocuments(files: File[]): Promise<ApplicationDocument[]> {
     const { data: sessionData } = await supabase.auth.getSession();
-    const userId = sessionData.session?.user?.id;
-    if (!userId) throw new Error("Sign in to upload supporting documents.");
+    if (!sessionData.session?.user?.id) throw new Error("Sign in to upload supporting documents.");
     if (files.length < 1 || files.length > 5) {
         throw new Error("Attach between 1 and 5 supporting documents.");
     }
-
-    const uploaded: DbApplicationDocument[] = [];
-    try {
-        for (const file of files) {
-            const safeName = sanitizeStorageFileName(file.name);
-            const path = `${userId}/${safeName}`;
-            const { error } = await supabase.storage
-                .from("business-documents")
-                .upload(path, file, {
-                    contentType: file.type || "application/octet-stream",
-                    upsert: false,
-                });
-            assertNoError(error, `Could not upload ${file.name}.`);
-            uploaded.push({ name: file.name, path });
-        }
-    } catch (err) {
-        // Clean up any files already uploaded during this failed batch.
-        if (uploaded.length > 0) {
-            await supabase.storage
-                .from("business-documents")
-                .remove(uploaded.map((item) => item.path));
-        }
-        throw err;
-    }
-    return uploaded;
+    return apiPost<ApplicationDocument[]>("/business/documents", { files: await encodeFiles(files) });
 }
 
 /** Create short-lived signed URLs for private application documents. */
 export async function getApplicationDocumentUrls(paths: string[]): Promise<Record<string, string>> {
-    return createSignedUrls("business-documents", paths);
+    if (paths.length === 0) return {};
+    return apiPost<Record<string, string>>("/business/documents/signed-urls", { paths });
 }
 
 export type NewApplicationInput = {
@@ -186,45 +154,32 @@ export type NewApplicationInput = {
     /** Uploaded supporting files (required by FN_SUBMIT_BUSINESS_APPLICATION). */
     files?: File[];
     /** Already-uploaded document references ({ name, path }). */
-    documentItems?: DbApplicationDocument[];
+    documentItems?: ApplicationDocument[];
 };
 
-/** Submit an application via FN_SUBMIT_BUSINESS_APPLICATION (DB writes notification). */
+/** Submit an application through the API; the server uploads files and calls the DB RPC. */
 export async function submitApplication(input: NewApplicationInput): Promise<ExtendedBusinessApplication> {
-    let docs = input.documentItems ?? [];
-    if (input.files && input.files.length > 0) {
-        docs = await uploadApplicationDocuments(input.files);
-    }
-    if (docs.length < 1 || docs.length > 5) {
-        throw new Error("Attach between 1 and 5 supporting documents (PDF, JPEG, or PNG).");
-    }
-
-    const kind = input.kind ?? "account";
-    const { data: appId, error } = await supabase.rpc("fn_submit_business_application", {
-        p_kind: kind,
-        p_business_name: input.businessName.trim(),
-        p_reg_no: input.registrationNumber.trim(),
-        p_business_type: input.businessType,
-        p_contact_phone: input.contactPhone.trim(),
-        p_address: input.premiseAddress.trim(),
-        p_latitude: input.latitude,
-        p_longitude: input.longitude,
-        p_documents: docs,
-    });
-    if (error) {
-        // Clean up newly uploaded files if the RPC rejects the submission.
-        if (input.files && input.files.length > 0 && docs.length > 0) {
-            await supabase.storage
-                .from("business-documents")
-                .remove(docs.map((item) => item.path));
+    if (!input.files || input.files.length === 0) {
+        const docs = input.documentItems ?? [];
+        if (docs.length < 1 || docs.length > 5) {
+            throw new Error("Attach between 1 and 5 supporting documents (PDF, JPEG, or PNG).");
         }
-        assertNoError(error, "Could not submit business application.");
     }
-
+    const files = input.files && input.files.length > 0 ? await encodeFiles(input.files) : undefined;
+    const created = await apiPost<ExtendedBusinessApplication>("/business/applications", {
+        kind: input.kind ?? "account",
+        businessName: input.businessName.trim(),
+        registrationNumber: input.registrationNumber.trim(),
+        businessType: input.businessType,
+        contactPhone: input.contactPhone.trim(),
+        premiseAddress: input.premiseAddress.trim(),
+        latitude: input.latitude,
+        longitude: input.longitude,
+        documents: input.documentItems,
+        files,
+    });
     await loadApplications();
-    const created = applicationsCache.find((item) => item.id === (appId as string));
-    if (created) return created;
-    throw new Error("Application submitted, but could not reload its details. Refresh the page.");
+    return applicationsCache.find((item) => item.id === created.id) ?? created;
 }
 
 /** Cached premises for the signed-in owner. */
@@ -239,10 +194,9 @@ export function readRemovedPremiseIds(owner?: string): string[] {
     return [];
 }
 
-/** Soft-remove an owned premise via FN_REMOVE_PREMISE. */
+/** Soft-remove an owned premise through the API. */
 export async function removePremise(_owner: string, id: string): Promise<void> {
-    const { error } = await supabase.rpc("fn_remove_premise", { p_premise_id: id });
-    assertNoError(error, "Could not remove business premise.");
+    await apiDelete(`/business/premises/${encodeURIComponent(id)}`);
     await loadOwnPremises();
 }
 

@@ -5,9 +5,8 @@ import ApplicationStatusBadge from "@/components/business/ApplicationStatusBadge
 import LocationPicker from "@/components/custom/LocationPicker";
 import MapsLink from "@/components/custom/MapsLink";
 import { businessTypeLabels, getApplicationDocumentUrls } from "@/lib/business/business";
-import type { ExtendedBusinessApplication } from "@/lib/mappers";
 import { formatDate, formatDateTime } from "@/lib/tickets/tickets";
-import type { BusinessApplication } from "@/types/business";
+import type { BusinessApplication, ExtendedBusinessApplication } from "@/types/business";
 
 const ignoreLocationChange = () => undefined;
 

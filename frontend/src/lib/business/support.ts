@@ -1,10 +1,7 @@
-import { mapSupportRequest, type DbSupportQueueRow } from "@/lib/mappers";
-import { assertNoError, supabase } from "@/lib/supabase";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import { tone } from "@/lib/tones";
 import type { SupportRequest, SupportRequestStatus, SupportRequestType } from "@/types/business";
-
-const SUPPORT_SELECT =
-    "request_id, status, type, note, owner_id, owner_name, premise_id, premise_name, submitted_at, reply, replied_at, replied_by_name";
 
 let supportCache: SupportRequest[] = [];
 const listeners = new Set<() => void>();
@@ -32,7 +29,7 @@ export const supportStatusMeta: Record<SupportRequestStatus, { label: string; ba
     declined: { label: "Declined", badge: tone.danger },
 };
 
-/** Load support requests visible to the signed-in user from V_SUPPORT_QUEUE. */
+/** Load support requests visible to the signed-in user from GET /business/support-requests. */
 export async function loadSupportRequests(): Promise<SupportRequest[]> {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
@@ -40,12 +37,7 @@ export async function loadSupportRequests(): Promise<SupportRequest[]> {
         emit();
         return supportCache;
     }
-    const { data, error } = await supabase
-        .from("v_support_queue")
-        .select(SUPPORT_SELECT)
-        .order("submitted_at", { ascending: false });
-    assertNoError(error, "Could not load support requests.");
-    supportCache = ((data ?? []) as DbSupportQueueRow[]).map(mapSupportRequest);
+    supportCache = await apiGet<SupportRequest[]>("/business/support-requests");
     emit();
     return supportCache;
 }
@@ -59,9 +51,7 @@ export function readSupportRequests(): SupportRequest[] {
 export function supportRequestsFor(owner?: string): SupportRequest[] {
     if (!owner) return [];
     const target = owner.trim().toLowerCase();
-    return readSupportRequests().filter(
-        (request) => request.owner.toLowerCase() === target || true,
-    );
+    return readSupportRequests().filter((request) => request.owner.toLowerCase() === target || true);
 }
 
 export type NewSupportRequestInput = {
@@ -73,21 +63,18 @@ export type NewSupportRequestInput = {
     premiseName?: string;
 };
 
-/** Submit via FN_SUBMIT_SUPPORT_REQUEST (DB creates notification). */
+/** Submit through the API (DB creates notification). */
 export async function submitSupportRequest(input: NewSupportRequestInput): Promise<SupportRequest> {
-    const { data: id, error } = await supabase.rpc("fn_submit_support_request", {
-        p_premise_id: input.premiseId,
-        p_type: input.type,
-        p_note: input.note.trim(),
+    const created = await apiPost<SupportRequest>("/business/support-requests", {
+        premiseId: input.premiseId,
+        type: input.type,
+        note: input.note.trim(),
     });
-    assertNoError(error, "Could not send support request.");
     await loadSupportRequests();
-    const created = supportCache.find((request) => request.id === (id as string));
-    if (created) return created;
-    throw new Error("Support request sent, but could not reload the list.");
+    return supportCache.find((request) => request.id === created.id) ?? created;
 }
 
-/** Answer via FN_REPLY_SUPPORT_REQUEST (DB creates notification & audit entry). */
+/** Answer through the API (DB creates notification & audit entry). */
 export async function respondToSupportRequest(
     id: string,
     status: Exclude<SupportRequestStatus, "pending">,
@@ -95,11 +82,9 @@ export async function respondToSupportRequest(
     actor?: string,
 ): Promise<void> {
     void actor;
-    const { error } = await supabase.rpc("fn_reply_support_request", {
-        p_request_id: id,
-        p_arranged: status === "arranged",
-        p_reply: reply.trim(),
+    await apiPatch<void>(`/business/support-requests/${encodeURIComponent(id)}`, {
+        status,
+        reply: reply.trim(),
     });
-    assertNoError(error, "Could not respond to support request.");
     await loadSupportRequests();
 }

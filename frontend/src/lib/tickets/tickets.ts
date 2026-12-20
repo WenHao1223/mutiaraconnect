@@ -12,19 +12,9 @@ import {
     Wind,
     type LucideIcon,
 } from "lucide-react";
-import {
-    mapTicket,
-    mapTrackedTicket,
-    type DbPublicResolvedTicketRow,
-    type DbTicketDetailRow,
-    type DbTrackTicketRow,
-} from "@/lib/mappers";
-import { assertNoError, createSignedUrls, supabase } from "@/lib/supabase";
-import { uploadTicketPhoto } from "@/lib/tickets/photos";
+import { apiGet, apiPatch, apiPost } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import type { Ticket, TicketCategory, TicketStatus } from "@/types/ticket";
-
-const TICKET_DETAIL_SELECT =
-    "ticket_id, category, location, latitude, longitude, description, status, submitted_at, updated_at, submitted_by, submitted_by_email, premise_id, premise_name, updates, photo_paths";
 
 let ticketsCache: Ticket[] = [];
 let resolvedCache: Ticket[] = [];
@@ -41,7 +31,7 @@ export function subscribeTickets(listener: () => void): () => void {
     };
 }
 
-/** Load tickets visible to the current signed-in user from V_TICKET_DETAIL (with signed photo URLs). */
+/** Load tickets visible to the current signed-in user from GET /tickets (with signed photo URLs). */
 export async function loadTickets(): Promise<Ticket[]> {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session) {
@@ -49,47 +39,24 @@ export async function loadTickets(): Promise<Ticket[]> {
         emit();
         return ticketsCache;
     }
-    const { data, error } = await supabase
-        .from("v_ticket_detail")
-        .select(TICKET_DETAIL_SELECT)
-        .order("updated_at", { ascending: false });
-    assertNoError(error, "Could not load tickets.");
-    const rows = (data ?? []) as DbTicketDetailRow[];
-    const allPaths = rows.flatMap((row) => (Array.isArray(row.photo_paths) ? row.photo_paths : []));
-    const signedUrls = await createSignedUrls("ticket-photos", allPaths);
-    ticketsCache = rows.map((row) => mapTicket(row, signedUrls));
+    ticketsCache = await apiGet<Ticket[]>("/tickets");
     emit();
     return ticketsCache;
 }
 
-/** Load public recently resolved tickets via FN_PUBLIC_RESOLVED_TICKETS (safe for guests). */
+/** Load public recently resolved tickets from GET /tickets/resolved (safe for guests). */
 export async function loadResolvedTickets(limit = 20): Promise<Ticket[]> {
-    const { data, error } = await supabase.rpc("fn_public_resolved_tickets", { p_limit: limit });
-    assertNoError(error, "Could not load resolved tickets.");
-    resolvedCache = ((data ?? []) as DbPublicResolvedTicketRow[]).map((row) => ({
-        id: row.ticket_id,
-        category: row.category as TicketCategory,
-        location: row.location,
-        description: "",
-        status: "resolved" as TicketStatus,
-        submittedAt: row.submitted_at,
-        updatedAt: row.resolved_at,
-        updates: row.resolution
-            ? [{ status: "resolved", message: row.resolution, by: "Community Liaison", at: row.resolved_at }]
-            : [],
-    }));
+    resolvedCache = await apiGet<Ticket[]>(`/tickets/resolved?limit=${encodeURIComponent(String(limit))}`);
     emit();
     return resolvedCache;
 }
 
-/** Public ticket lookup by tracking ID via FN_TRACK_TICKET (progress only). */
+/** Public ticket lookup by tracking ID via POST /tickets/track (progress only). */
 export async function trackTicket(id: string): Promise<Ticket | undefined> {
     const normalized = normalizeTicketId(id);
     if (!normalized) return undefined;
-    const { data, error } = await supabase.rpc("fn_track_ticket", { p_ticket_id: normalized });
-    assertNoError(error, "Could not look up ticket.");
-    const row = Array.isArray(data) ? (data[0] as DbTrackTicketRow | undefined) : undefined;
-    return row ? mapTrackedTicket(row) : undefined;
+    const response = await apiPost<{ ticket: Ticket | null }>("/tickets/track", { id: normalized });
+    return response.ticket ?? undefined;
 }
 
 /** Cached tickets visible to the current signed-in user (newest updated first). */
@@ -97,22 +64,23 @@ export function getAllTickets(): Ticket[] {
     return [...ticketsCache].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** Admin status change via FN_ADD_TICKET_UPDATE (trigger syncs status, RPC writes audit & notification). */
+/** Admin status change through PATCH /tickets/:id/status (DB trigger syncs status, RPC audits notifies). */
 export async function updateTicketStatus(
     id: string,
     status: TicketStatus,
     message: string,
     by: string,
 ): Promise<Ticket | undefined> {
-    const { error } = await supabase.rpc("fn_add_ticket_update", {
-        p_ticket_id: id,
-        p_status: status,
-        p_message: message.trim(),
-        p_by_label: by.trim() || "Community Liaison",
-    });
-    assertNoError(error, "Could not update ticket status.");
+    const response = await apiPatch<{ ticket: Ticket | null }>(
+        `/tickets/${encodeURIComponent(id)}/status`,
+        {
+            status,
+            message: message.trim(),
+            by: by.trim() || "Community Liaison",
+        },
+    );
     await loadTickets();
-    return ticketsCache.find((t) => t.id === id);
+    return ticketsCache.find((t) => t.id === id) ?? response.ticket ?? undefined;
 }
 
 /**
@@ -178,68 +146,25 @@ export interface NewTicketInput {
     photos?: string[];
 }
 
-/** Creates a ticket via FN_SUBMIT_TICKET (guests allowed). Uploads photos when signed in. */
+/** Create a ticket through POST /tickets (guests allowed; photos uploaded server-side when signed in). */
 export async function submitTicket(input: NewTicketInput): Promise<Ticket> {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const userId = sessionData.session?.user?.id ?? null;
-
-    // Resolve premise_id if only a premise name was passed.
-    let premiseId: string | null = input.premiseId ?? null;
-    if (!premiseId && input.premise && userId) {
-        const { data: ownPremises } = await supabase
-            .from("business_premises")
-            .select("premise_id, name")
-            .eq("owner_id", userId)
-            .eq("is_active", true);
-        const match = (ownPremises ?? []).find(
-            (p) => p.premise_id === input.premise || p.name === input.premise,
-        );
-        premiseId = match ? (match.premise_id as string) : null;
-    }
-
-    const { data: ticketId, error } = await supabase.rpc("fn_submit_ticket", {
-        p_category: input.category,
-        p_location: input.location.trim(),
-        p_description: input.description.trim(),
-        p_latitude: input.latitude,
-        p_longitude: input.longitude,
-        p_premise_id: premiseId,
-    });
-    assertNoError(error, "Could not submit ticket.");
-    const createdId = ticketId as string;
-
-    // Upload photos for signed-in reporters only (guests cannot upload to ticket-photos bucket).
-    const photos = input.photos ?? [];
-    if (userId && photos.length > 0) {
-        for (let i = 0; i < Math.min(photos.length, 5); i += 1) {
-            await uploadTicketPhoto(createdId, photos[i], `photo-${i + 1}.jpg`);
-        }
-    }
-
-    if (userId) {
-        await loadTickets();
-        const found = ticketsCache.find((t) => t.id === createdId);
-        if (found) return found;
-    }
-
-    const tracked = await trackTicket(createdId);
-    if (tracked) return { ...tracked, description: input.description.trim() };
-
-    const now = new Date().toISOString();
-    return {
-        id: createdId,
+    const ticket = await apiPost<Ticket>("/tickets", {
+        email: input.email,
         category: input.category,
+        description: input.description.trim(),
         location: input.location.trim(),
         latitude: input.latitude,
         longitude: input.longitude,
-        description: input.description.trim(),
-        status: "received",
-        submittedAt: now,
-        updatedAt: now,
         premise: input.premise,
-        hasPhoto: Boolean(userId && photos.length > 0),
-        updates: [{ status: "received", message: "We have received your ticket.", by: "System", at: now }],
-    };
+        premiseId: input.premiseId,
+        photos: input.photos,
+    });
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.user?.id) {
+        await loadTickets();
+    }
+    return ticketsCache.find((t) => t.id === ticket.id) ?? ticket;
 }
 
 /** Look a ticket up in the cache by its public tracking ID. For guest lookup, use trackTicket(). */

@@ -1,21 +1,19 @@
 import { readClosureRecords } from "@/lib/admin/closureRecords";
 import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
-import { mapAnnouncement, type DbAnnouncementFeedRow } from "@/lib/mappers";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { closureAnnouncementFields } from "@/lib/road/closureAnnouncement";
-import { assertNoError, supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import type { Announcement } from "@/types/announcement";
 
 /**
- * Supabase-backed announcements service.
- *  - Reads from V_ANNOUNCEMENT_FEED (includes closure_state and signed-in is_read).
- *  - Admin writes go directly to ANNOUNCEMENTS under RLS (triggers stamp author & audit).
- *  - Signed-in read marks live in ANNOUNCEMENT_READS; guests have no persisted read state.
+ * API-backed announcements service.
+ *  - Reads come from GET /api/announcements (the server maps the feed view).
+ *  - Admin writes go through authenticated API routes; the database still enforces RLS,
+ *    stamps authors and writes audit entries in triggers/RPCs.
+ *  - Signed-in read marks are synced via /api/announcements/reads; guests have no read state.
  */
 const ANNOUNCEMENTS_EVENT =
     (import.meta.env.VITE_ANNOUNCEMENTS_EVENT as string | undefined) ?? "mutiaraconnect:announcements-changed";
-
-const FEED_SELECT =
-    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path, closure_state, read_at, is_read";
 
 let announcementsCache: Announcement[] = [];
 let signedInReadIdsCache: string[] = [];
@@ -37,21 +35,15 @@ export function notifyAnnouncementsChanged(): void {
     }
 }
 
-/** Load announcements from V_ANNOUNCEMENT_FEED and update cache + read-state cache. */
+/** Load announcements from the API and update cache + read-state cache. */
 export async function loadAnnouncements(): Promise<Announcement[]> {
     if (loadingPromise) return loadingPromise;
     loadingPromise = (async () => {
         await syncSession();
-        const { data, error } = await supabase
-            .from("v_announcement_feed")
-            .select(FEED_SELECT)
-            .order("pinned", { ascending: false })
-            .order("published_at", { ascending: false });
-        assertNoError(error, "Could not load announcements.");
-        const rows = (data ?? []) as DbAnnouncementFeedRow[];
-        announcementsCache = rows.map(mapAnnouncement);
+        const rows = await apiGet<Announcement[]>("/announcements");
+        announcementsCache = rows;
         if (isSignedInUser) {
-            signedInReadIdsCache = rows.filter((row) => row.is_read).map((row) => row.announcement_id);
+            signedInReadIdsCache = rows.filter((row) => row.readAt).map((row) => row.id);
         }
         loaded = true;
         notifyAnnouncementsChanged();
@@ -79,22 +71,13 @@ export function readAnnouncements(): Announcement[] {
 export async function syncClosureAnnouncement(closureId: string): Promise<void> {
     const closure = readClosureRecords().find((item) => item.id === closureId && item.kind === "closure");
     if (!closure) return;
-    const { data: existing, error: fetchError } = await supabase
-        .from("announcements")
-        .select("announcement_id")
-        .eq("source_closure_id", closureId);
-    assertNoError(fetchError, "Could not look up linked closure advisory.");
-    if (!existing || existing.length === 0) return;
     const fields = closureAnnouncementFields(closure);
-    const { error } = await supabase
-        .from("announcements")
-        .update({
-            title: fields.title,
-            body: fields.body,
-            area: fields.area || null,
-        })
-        .eq("source_closure_id", closureId);
-    assertNoError(error, "Could not update linked closure advisory.");
+    await apiPost<void>("/announcements/sync-closure", {
+        closureId,
+        title: fields.title,
+        body: fields.body,
+        area: fields.area || undefined,
+    });
 }
 
 export interface NewAnnouncementInput {
@@ -107,7 +90,7 @@ export interface NewAnnouncementInput {
 }
 
 /**
- * Publish a new announcement under RLS (trigger stamps CREATED_BY/LABEL and writes AUDIT_LOGS).
+ * Publish a new announcement through the API. The server/DB stamps author and writes AUDIT_LOGS.
  * Does NOT duplicate audit writes on the client.
  */
 export async function publishAnnouncement(
@@ -115,36 +98,15 @@ export async function publishAnnouncement(
     _actor?: string,
     options: { notify?: boolean } = {},
 ): Promise<Announcement> {
-    // One generated notice per closure; ordinary manual bulletins are never deduplicated.
-    if (input.sourceClosureId) {
-        if (input.type !== "closure") {
-            throw new Error("A closure advisory must use the road closure category.");
-        }
-        const { data: existing } = await supabase
-            .from("v_announcement_feed")
-            .select(FEED_SELECT)
-            .eq("source_closure_id", input.sourceClosureId)
-            .maybeSingle();
-        if (existing) {
-            return mapAnnouncement(existing as DbAnnouncementFeedRow);
-        }
-    }
-    const cleanedArea = input.area?.trim() || null;
-    const { data, error } = await supabase
-        .from("announcements")
-        .insert({
-            title: input.title.trim(),
-            body: input.body.trim(),
-            type: input.type,
-            area: cleanedArea,
-            pinned: Boolean(input.pinned),
-            created_by_label: _actor?.trim() || "",
-            source_closure_id: input.sourceClosureId ?? null,
-        })
-        .select("announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path")
-        .single();
-    assertNoError(error, "Could not publish announcement.");
-    const item = mapAnnouncement(data as DbAnnouncementFeedRow);
+    const item = await apiPost<Announcement>("/announcements", {
+        title: input.title.trim(),
+        body: input.body.trim(),
+        type: input.type,
+        area: input.area?.trim() || undefined,
+        pinned: Boolean(input.pinned),
+        sourceClosureId: input.sourceClosureId,
+        actor: _actor?.trim() || undefined,
+    });
     await loadAnnouncements();
     if (options.notify !== false) notifyAnnouncementsChanged();
     return item;
@@ -153,27 +115,19 @@ export async function publishAnnouncement(
 export async function toggleAnnouncementPin(id: string): Promise<void> {
     const target = announcementsCache.find((item) => item.id === id);
     if (!target) return;
-    const { error } = await supabase
-        .from("announcements")
-        .update({ pinned: !target.pinned })
-        .eq("announcement_id", id);
-    assertNoError(error, "Could not update announcement pin status.");
+    await apiPatch<void>(`/announcements/${encodeURIComponent(id)}/pin`, { pinned: !target.pinned });
     await loadAnnouncements();
 }
 
 export async function deleteAnnouncement(id: string): Promise<void> {
-    const { error } = await supabase
-        .from("announcements")
-        .delete()
-        .eq("announcement_id", id);
-    assertNoError(error, "Could not delete announcement.");
-    // Cascades clear announcement_reads and schedule_announcements in Postgres.
+    await apiDelete(`/announcements/${encodeURIComponent(id)}`);
+    // Database cascades clear reads and schedule links.
     await Promise.all([loadAnnouncements(), fetchScheduleRecords()]);
 }
 
 /**
  * Read IDs:
- *  - Signed-in users: derived from V_ANNOUNCEMENT_FEED.IS_READ (ANNOUNCEMENT_READS).
+ *  - Signed-in users: derived from API feed readAt values.
  *  - Guests: no persisted read marks.
  */
 export function readReadAnnouncementIds(): string[] {
@@ -186,19 +140,11 @@ export function markAnnouncementRead(id: string): string[] {
         if (signedInReadIdsCache.includes(id)) return signedInReadIdsCache;
         const readAt = new Date().toISOString();
         signedInReadIdsCache = [...signedInReadIdsCache, id];
-        announcementsCache = announcementsCache.map((item) =>
-            item.id === id ? { ...item, readAt } : item,
-        );
+        announcementsCache = announcementsCache.map((item) => (item.id === id ? { ...item, readAt } : item));
         notifyAnnouncementsChanged();
-        void supabase
-            .from("announcement_reads")
-            .upsert(
-                { profile_id: currentUserId, announcement_id: id, read_at: readAt },
-                { onConflict: "profile_id,announcement_id" },
-            )
-            .then(({ error }) => {
-                if (error) void loadAnnouncements();
-            });
+        void apiPost<void>("/announcements/reads", { announcementId: id }).catch(() => {
+            void loadAnnouncements();
+        });
         return signedInReadIdsCache;
     }
     return [];
@@ -211,14 +157,9 @@ export function markAnnouncementUnread(id: string): string[] {
             item.id === id ? { ...item, readAt: undefined } : item,
         );
         notifyAnnouncementsChanged();
-        void supabase
-            .from("announcement_reads")
-            .delete()
-            .eq("profile_id", currentUserId)
-            .eq("announcement_id", id)
-            .then(({ error }) => {
-                if (error) void loadAnnouncements();
-            });
+        void apiDelete(`/announcements/reads/${encodeURIComponent(id)}`).catch(() => {
+            void loadAnnouncements();
+        });
         return signedInReadIdsCache;
     }
     return [];
@@ -231,22 +172,12 @@ export function markAllAnnouncementsRead(ids?: string[]): string[] {
         const readAt = new Date().toISOString();
         const merged = Array.from(new Set([...signedInReadIdsCache, ...targetIds]));
         signedInReadIdsCache = merged;
-        announcementsCache = announcementsCache.map((item) =>
-            newlyRead.has(item.id) ? { ...item, readAt } : item,
-        );
+        announcementsCache = announcementsCache.map((item) => (newlyRead.has(item.id) ? { ...item, readAt } : item));
         notifyAnnouncementsChanged();
-        const rows = Array.from(newlyRead).map((announcementId) => ({
-            profile_id: currentUserId!,
-            announcement_id: announcementId,
-            read_at: readAt,
-        }));
-        if (rows.length > 0) {
-            void supabase
-                .from("announcement_reads")
-                .upsert(rows, { onConflict: "profile_id,announcement_id" })
-                .then(({ error }) => {
-                    if (error) void loadAnnouncements();
-                });
+        if (newlyRead.size > 0) {
+            void apiPost<void>("/announcements/reads/all", { ids: Array.from(newlyRead) }).catch(() => {
+                void loadAnnouncements();
+            });
         }
         return merged;
     }

@@ -1,12 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-    genderFromDb,
-    genderToDb,
-    mapPremise,
-    roleFromDb,
-    type DbPremiseRow,
-    type DbProfileRow,
-} from "@/lib/mappers";
+import { apiErrorMessage, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { redirectToMyDigitalId, takeMyDigitalIdPending } from "@/lib/auth/mydigitalid";
 import { getSupabaseErrorMessage, supabase } from "@/lib/supabase";
 import type { AppUser, Gender } from "@/types/user";
@@ -33,56 +26,12 @@ interface AuthContextValue {
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const normalizeIc = (ic: string) => ic.replace(/\D/g, "");
 
-async function readFunctionError(error: unknown, fallback: string): Promise<string> {
-    const context = (error as { context?: unknown }).context;
-    if (context instanceof Response) {
-        try {
-            const body = (await context.json()) as { error?: unknown };
-            if (typeof body.error === "string" && body.error.trim()) return body.error;
-        } catch {
-            // Fall through to the generic message.
-        }
-    }
-    return getSupabaseErrorMessage(error, fallback);
-}
-
-async function fetchProfileAndPremises(userId: string): Promise<AppUser | null> {
-    const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("profile_id, email, role, disp_name, ic, gender, mydigital_id, is_active, notif_paused, created_at, updated_at")
-        .eq("profile_id", userId)
-        .maybeSingle();
-
-    if (profileError || !profile) {
+async function fetchProfileAndPremises(): Promise<AppUser | null> {
+    try {
+        return await apiGet<AppUser>("/me");
+    } catch {
         return null;
     }
-
-    const row = profile as DbProfileRow;
-    const role = roleFromDb(row.role);
-
-    let businesses: AppUser["businesses"];
-    if (role === "business_premise") {
-        const { data: premises } = await supabase
-            .from("business_premises")
-            .select("premise_id, owner_id, name, reg_no, business_type, address, latitude, longitude, is_active, created_at")
-            .eq("owner_id", userId)
-            .eq("is_active", true)
-            .order("created_at", { ascending: true });
-        businesses = ((premises ?? []) as DbPremiseRow[]).map(mapPremise);
-    }
-
-    return {
-        id: row.profile_id,
-        name: row.disp_name,
-        email: row.email,
-        role,
-        active: row.is_active,
-        notifPaused: row.notif_paused,
-        myDigitalId: row.mydigital_id ?? undefined,
-        ic: row.ic ?? undefined,
-        gender: genderFromDb(row.gender),
-        businesses,
-    };
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -97,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (mountedRef.current) setUserState(null);
             return null;
         }
-        const loaded = await fetchProfileAndPremises(userId);
+        const loaded = await fetchProfileAndPremises();
         if (!mountedRef.current) return null;
         if (loaded && loaded.active === false) {
             await supabase.auth.signOut();
@@ -123,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })();
 
         const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-            // Defer Supabase queries outside the auth lock callback to prevent deadlocks.
+            // Defer API/profile loading outside the auth lock callback to prevent deadlocks.
             const nextUserId = session?.user?.id ?? null;
             window.setTimeout(() => {
                 if (!mountedRef.current) return;
@@ -170,19 +119,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError("Your MyDigitalID sign-in session expired. Please try again.");
                 }
 
-                // The Edge Function holds the client secret and exchanges the code for userinfo.
-                const { data, error } = await supabase.functions.invoke<{ token_hash?: string; error?: string }>(
-                    "mydigitalid-auth",
-                    { body: { code, demo: pending.demo } },
-                );
-                if (error) {
-                    throw new AuthError(await readFunctionError(error, "MyDigitalID sign-in failed. Please try again."));
+                // The API proxies the Edge Function that holds the client secret and returns a token hash.
+                let data: { token_hash?: string; error?: string };
+                try {
+                    data = await apiPost<{ token_hash?: string; error?: string }>("/auth/mydigitalid/exchange", {
+                        code,
+                        demo: pending.demo,
+                    });
+                } catch (error) {
+                    throw new AuthError(apiErrorMessage(error, "MyDigitalID sign-in failed. Please try again."));
                 }
                 if (!data?.token_hash) {
                     throw new AuthError(data?.error ?? "MyDigitalID sign-in failed. Please try again.");
                 }
 
-                // Open the Supabase session for the mapped account.
+                // Open the Supabase Auth session for the mapped account.
                 const { data: verified, error: verifyError } = await supabase.auth.verifyOtp({
                     token_hash: data.token_hash,
                     type: "magiclink",
@@ -191,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError("MyDigitalID sign-in could not be completed. Please try again.");
                 }
 
-                const profile = await fetchProfileAndPremises(verified.user.id);
+                const profile = await fetchProfileAndPremises();
                 if (!profile) {
                     await supabase.auth.signOut();
                     throw new AuthError("Could not load your account profile. Please try again.");
@@ -201,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError("This account has been deactivated.");
                 }
                 setUserState(profile);
-                await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+                await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
                 return pending.returnTo;
             },
 
@@ -214,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (error || !data.user) {
                     throw new AuthError("Incorrect email or password.");
                 }
-                const profile = await fetchProfileAndPremises(data.user.id);
+                const profile = await fetchProfileAndPremises();
                 if (!profile) {
                     await supabase.auth.signOut();
                     throw new AuthError("Could not load your account profile. Please try again.");
@@ -224,8 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError("This account has been deactivated.");
                 }
                 setUserState(profile);
-                // Record sign-in in AUDIT_LOGS via DB RPC (do not duplicate client-side).
-                await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+                // Record sign-in in AUDIT_LOGS via the API/DB RPC (best effort).
+                await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
             },
 
             async registerWithEmail({ name, email, password, ic }) {
@@ -253,9 +204,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError("Could not create your account. Please try again.");
                 }
                 if (data.session) {
-                    const profile = await fetchProfileAndPremises(data.user.id);
+                    const profile = await fetchProfileAndPremises();
                     if (profile) setUserState(profile);
-                    await supabase.rpc("fn_log_session_event", { p_action: "sign_in" });
+                    await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
                 } else {
                     throw new AuthError("Account created. Please verify your email before signing in.");
                 }
@@ -263,23 +214,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             async updateProfile({ name, gender }) {
                 if (!user?.id) throw new AuthError("You need to be signed in to edit your profile.");
-                const patch: Record<string, string | null> = {};
+                const patch: { name?: string; gender?: Gender | null } = {};
                 if (name !== undefined) {
                     const clean = name.trim();
                     if (clean.length < 2) throw new AuthError("Enter your full name.");
-                    patch.disp_name = clean;
+                    patch.name = clean;
                 }
                 if (gender !== undefined) {
-                    patch.gender = genderToDb(gender);
+                    patch.gender = gender;
                 } else if (name === undefined) {
                     patch.gender = null;
                 }
-                const { error } = await supabase
-                    .from("profiles")
-                    .update(patch)
-                    .eq("profile_id", user.id);
-                if (error) {
-                    throw new AuthError(getSupabaseErrorMessage(error, "Could not update your profile."));
+                try {
+                    await apiPatch<void>("/me", patch);
+                } catch (error) {
+                    throw new AuthError(apiErrorMessage(error, "Could not update your profile."));
                 }
                 await refreshUser();
             },
@@ -299,13 +248,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     throw new AuthError(getSupabaseErrorMessage(updateError, "Could not save your new password."));
                 }
                 // Security notice is created server-side (always delivered even when NOTIF_PAUSED).
-                await supabase.rpc("fn_note_password_changed");
+                await apiPost("/me/password-changed").catch(() => undefined);
             },
 
             async signOut() {
                 try {
                     if (user?.id) {
-                        await supabase.rpc("fn_log_session_event", { p_action: "sign_out" });
+                        await apiPost("/me/session-events", { action: "sign_out" });
                     }
                 } catch {
                     // Best-effort audit log before clearing session.

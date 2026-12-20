@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth";
-import { getSupabaseErrorMessage, supabase } from "@/lib/supabase";
+import { apiErrorMessage, apiPatch } from "@/lib/api";
 
 /**
  * User preferences:
@@ -57,13 +57,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             if (!userId) return;
             setOptimistic({ userId, enabled });
             void (async () => {
-                const { error } = await supabase
-                    .from("profiles")
-                    .update({ notif_paused: !enabled })
-                    .eq("profile_id", userId);
-                if (error) {
+                try {
+                    await apiPatch<void>("/me/notifications", { enabled });
+                } catch (error) {
                     setOptimistic(null);
-                    toast.error(getSupabaseErrorMessage(error, "Could not update notification preference."));
+                    toast.error(apiErrorMessage(error, "Could not update notification preference."));
                     return;
                 }
                 await refreshUser();

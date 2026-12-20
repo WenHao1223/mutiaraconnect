@@ -7,15 +7,23 @@ By participating, you agree to be respectful and constructive in all project spa
 
 ## Getting started
 
-The app lives in `frontend/`. Full setup steps (prerequisites, install, dev server, environment
-variables) are in [`frontend/README.md`](frontend/README.md).
+The project has a React frontend in `frontend/` and a Node API wrapper in `backend/`. Full setup
+steps are in the root [`README.md`](README.md#running-locally) and
+[`frontend/README.md`](frontend/README.md).
 
-Quick version:
+Quick version (two terminals):
 
 ```bash
+# terminal 1: API wrapper
+cd backend
+npm install
+cp .env.example .env   # set SUPABASE_URL and SUPABASE_ANON_KEY
+npm run dev
+
+# terminal 2: frontend
 cd frontend
 npm install
-cp .env.example .env   # then add VITE_GOOGLE_MAPS_API_KEY
+cp .env.example .env   # set Supabase Auth keys; VITE_API_URL can stay empty locally
 npm run dev
 ```
 
@@ -102,17 +110,17 @@ feat(admin): dashboard data layer and audit logging
 - **TypeScript** everywhere; keep types explicit and reuse the shared types in `frontend/src/types/`.
 - **Imports** — use the `@/` alias for anything under `frontend/src/` (e.g. `@/lib/auth/auth`).
 - **Routing** — add or change URLs only in `frontend/src/routes.tsx`; consume the exported `PATHS` elsewhere.
-- **Data access** — keep `localStorage` and mock data inside `frontend/src/lib/*`; components stay presentational.
+- **Data access** — frontend services use `frontend/src/lib/api.ts`; table, RPC, Storage and Edge Function calls belong in `backend/`. Keep `localStorage` inside `frontend/src/lib/*`; components stay presentational.
 - **Formatting** — match the surrounding code. Prettier config lives in `frontend/.prettierrc`.
 - Avoid unrelated formatting churn in a feature or fix PR.
 
 ## Checks before you push
 
-Run these from `frontend/` and make sure they pass:
+Run these from `frontend/` and `backend/` as applicable, and make sure they pass:
 
 ```bash
-npm run lint
-npm run build
+cd frontend && npm run lint && npm run build
+cd ../backend && npm run typecheck && npm run build
 ```
 
 `npm run build` also runs the TypeScript compiler, so it catches type errors before CI.
