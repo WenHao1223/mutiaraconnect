@@ -124,25 +124,32 @@ export default function TicketDetail({
     }
     const owner = !!onChange && !anonymous && !!ticket.submittedByEmail;
 
-    function save(values: TicketFormValues) {
-        const updated = editTicket(ticket.id, {
-            description: values.description,
-            location: values.location.address,
-            latitude: values.location.latitude,
-            longitude: values.location.longitude,
-            // Edit can only add photos, so once attached it stays true.
-            hasPhoto: ticket.hasPhoto || values.hasPhoto,
-            photos: [...(ticket.photos ?? []), ...values.photos],
-        });
-        setEditingId(undefined);
-        toast.success(`Ticket ${ticket.id} updated.`);
-        onChange?.(updated);
+    async function save(values: TicketFormValues) {
+        try {
+            const updated = await editTicket(ticket.id, {
+                description: values.description,
+                location: values.location.address,
+                latitude: values.location.latitude,
+                longitude: values.location.longitude,
+                hasPhoto: ticket.hasPhoto || values.hasPhoto,
+                photos: [...(ticket.photos ?? []), ...values.photos],
+            });
+            setEditingId(undefined);
+            toast.success(`Ticket ${ticket.id} updated.`);
+            onChange?.(updated);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update ticket.");
+        }
     }
 
-    function withdraw() {
-        withdrawTicket(ticket.id);
-        toast.success(`Ticket ${ticket.id} withdrawn.`);
-        onChange?.(undefined);
+    async function withdraw() {
+        try {
+            await withdrawTicket(ticket.id);
+            toast.success(`Ticket ${ticket.id} withdrawn.`);
+            onChange?.(undefined);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not withdraw ticket.");
+        }
     }
 
     const hasPin = typeof ticket.latitude === "number" && typeof ticket.longitude === "number";

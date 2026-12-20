@@ -1,19 +1,18 @@
-import notificationData from "@/data/notifications.json";
-import { newId, readJson, writeJson } from "@/lib/admin/store";
+import { mapNotification, type DbNotificationRow } from "@/lib/mappers";
+import { assertNoError, supabase } from "@/lib/supabase";
 import type { AccountNotification } from "@/types/notification";
 
 /**
- * MOCK ACCOUNT NOTIFICATIONS (frontend only, no backend).
- * Keep the bundled examples and locally created events together, with separate read state
- * for each account. A future backend must enforce recipient access; this filtering only
- * supports the demo UI because bundled JSON and localStorage are accessible in the browser.
+ * Supabase-backed account notifications.
+ *  - Only FN_NOTIFY (inside SECURITY DEFINER DB functions) creates rows.
+ *  - Recipients read, mark read/unread via NOTIFICATIONS.READ_AT, and delete their own rows.
  */
-const NOTIFICATIONS_KEY = "mutiaraconnect.notifications";
-const READ_KEY_PREFIX = "mutiaraconnect.notifications.read.";
 const NOTIFICATIONS_EVENT = "mutiaraconnect:notifications-changed";
-const seed: AccountNotification[] = notificationData as AccountNotification[];
-const normalize = (recipient: string) => recipient.trim().toLowerCase();
-const readKey = (recipient: string) => `${READ_KEY_PREFIX}${encodeURIComponent(normalize(recipient))}`;
+
+let notificationsCache: AccountNotification[] = [];
+let readIdsCache: string[] = [];
+let loadedForUserId: string | null = null;
+let loadingPromise: Promise<AccountNotification[]> | null = null;
 
 function notifyNotificationsChanged(): void {
     if (typeof window !== "undefined") {
@@ -21,75 +20,108 @@ function notifyNotificationsChanged(): void {
     }
 }
 
-/** Notifications belonging to one account, newest first. Guests receive an empty list. */
+/** Load the signed-in user's notifications from Supabase. Guests get an empty list. */
+export async function loadNotifications(): Promise<AccountNotification[]> {
+    if (loadingPromise) return loadingPromise;
+    loadingPromise = (async () => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const userId = sessionData.session?.user?.id ?? null;
+        if (!userId) {
+            notificationsCache = [];
+            readIdsCache = [];
+            loadedForUserId = null;
+            notifyNotificationsChanged();
+            return notificationsCache;
+        }
+        const { data, error } = await supabase
+            .from("notifications")
+            .select("notification_id, recipient_id, type, title, body, destination, reference_id, premise_id, created_at, read_at")
+            .order("created_at", { ascending: false });
+        assertNoError(error, "Could not load notifications.");
+        const rows = (data ?? []) as DbNotificationRow[];
+        notificationsCache = rows.map(mapNotification);
+        readIdsCache = rows.filter((row) => row.read_at !== null).map((row) => row.notification_id);
+        loadedForUserId = userId;
+        notifyNotificationsChanged();
+        return notificationsCache;
+    })().finally(() => {
+        loadingPromise = null;
+    });
+    return loadingPromise;
+}
+
+/** Reset cached notifications (e.g. on sign-out). */
+export function clearNotificationsCache(): void {
+    notificationsCache = [];
+    readIdsCache = [];
+    loadedForUserId = null;
+    notifyNotificationsChanged();
+}
+
+/** Notifications for the currently signed-in account (newest first). */
 export function notificationsFor(recipient?: string): AccountNotification[] {
-    const key = recipient ? normalize(recipient) : "";
-    if (!key) return [];
-    const created = readJson<AccountNotification[]>(NOTIFICATIONS_KEY, []);
-    return [...seed, ...created]
-        .filter((item) => normalize(item.recipient) === key)
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    if (!recipient) return [];
+    return notificationsCache;
 }
 
-export type NewNotificationInput = Omit<AccountNotification, "id" | "createdAt" | "example">;
-
-/** Record an event snapshot; later edits to its source record do not rewrite the message. */
-export function createNotification(input: NewNotificationInput): AccountNotification | undefined {
-    const recipient = normalize(input.recipient);
-    if (!recipient) return undefined;
-    const notification: AccountNotification = {
-        ...input,
-        recipient,
-        id: newId("NT"),
-        createdAt: new Date().toISOString(),
-    };
-    const created = readJson<AccountNotification[]>(NOTIFICATIONS_KEY, []);
-    writeJson(NOTIFICATIONS_KEY, [...created, notification]);
-    notifyNotificationsChanged();
-    return notification;
-}
-
-/** Each account has its own storage key, including on devices shared by demo users. */
+/** IDs of notifications whose READ_AT is set in Supabase. */
 export function readNotificationIds(recipient?: string): string[] {
-    if (!recipient?.trim()) return [];
-    return readJson<string[]>(readKey(recipient), []);
+    if (!recipient) return [];
+    return readIdsCache;
 }
 
-/** Only IDs belonging to this recipient can be marked as read. */
-function saveReadIds(recipient: string, ids: string[]): string[] {
-    if (!recipient.trim()) return [];
-    const ownedIds = new Set(notificationsFor(recipient).map((item) => item.id));
-    const next = [...new Set(ids.filter((id) => ownedIds.has(id)))];
-    writeJson(readKey(recipient), next);
+export function markNotificationRead(_recipient: string, id: string): string[] {
+    if (!readIdsCache.includes(id)) {
+        readIdsCache = [...readIdsCache, id];
+        notifyNotificationsChanged();
+    }
+    void supabase
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("notification_id", id)
+        .then(({ error }) => {
+            if (error) void loadNotifications();
+        });
+    return readIdsCache;
+}
+
+export function markNotificationUnread(_recipient: string, id: string): string[] {
+    readIdsCache = readIdsCache.filter((item) => item !== id);
     notifyNotificationsChanged();
-    return next;
+    void supabase
+        .from("notifications")
+        .update({ read_at: null })
+        .eq("notification_id", id)
+        .then(({ error }) => {
+            if (error) void loadNotifications();
+        });
+    return readIdsCache;
 }
 
-export function markNotificationRead(recipient: string, id: string): string[] {
-    return saveReadIds(recipient, [...readNotificationIds(recipient), id]);
-}
-
-export function markNotificationUnread(recipient: string, id: string): string[] {
-    return saveReadIds(recipient, readNotificationIds(recipient).filter((item) => item !== id));
-}
-
-/** Marks this account's current inbox read without affecting any other account. */
 export function markAllNotificationsRead(recipient: string): string[] {
-    return saveReadIds(recipient, notificationsFor(recipient).map((item) => item.id));
+    void recipient;
+    const unreadIds = notificationsCache.map((item) => item.id).filter((id) => !readIdsCache.includes(id));
+    if (unreadIds.length === 0) return readIdsCache;
+    readIdsCache = notificationsCache.map((item) => item.id);
+    notifyNotificationsChanged();
+    void supabase
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .in("notification_id", unreadIds)
+        .then(({ error }) => {
+            if (error) void loadNotifications();
+        });
+    return readIdsCache;
 }
 
-/** Refresh subscribers after inbox/read-state changes in this tab or other browser tabs. */
+/** Refresh subscribers after notification changes in this tab. */
 export function subscribeNotifications(listener: () => void): () => void {
     if (typeof window === "undefined") return () => {};
-    const handleStorage = (event: StorageEvent) => {
-        if (!event.key || event.key === NOTIFICATIONS_KEY || event.key.startsWith(READ_KEY_PREFIX)) {
-            listener();
-        }
-    };
+    if (!loadedForUserId && !loadingPromise) {
+        void loadNotifications();
+    }
     window.addEventListener(NOTIFICATIONS_EVENT, listener);
-    window.addEventListener("storage", handleStorage);
     return () => {
         window.removeEventListener(NOTIFICATIONS_EVENT, listener);
-        window.removeEventListener("storage", handleStorage);
     };
 }

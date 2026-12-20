@@ -13,16 +13,16 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
     deleteAnnouncement,
+    loadAnnouncements,
     publishAnnouncement,
     readAnnouncements,
     subscribeAnnouncements,
     toggleAnnouncementPin,
 } from "@/lib/admin/announcements";
-import { createAccessInfo, readClosures } from "@/lib/admin/closures";
-import { readAllPremises, readPremiseOwners } from "@/lib/admin/users";
+import { createAccessInfo, loadClosures, notifyNearbyPremises, readClosures } from "@/lib/admin/closures";
+import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { useAuth } from "@/lib/auth/auth";
-import { createNotification } from "@/lib/notifications";
-import { getStationAreas } from "@/lib/lrt/stations";
+import { getStationAreas, loadLrtData } from "@/lib/lrt/stations";
 import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
 import { tone } from "@/lib/tones";
@@ -50,14 +50,15 @@ const announcementForm = {
 /** Publish public announcements, manage/share bulletins, and share targeted access info with a business premise. */
 export default function NotificationsManager() {
     const { user } = useAuth();
-    const actor = user?.email ?? user?.name ?? "Admin";
+    const actor = user?.name ?? user?.email ?? "Admin";
 
     const [announcements, setAnnouncements] = useState(() => readAnnouncements());
     const [form, setForm] = useState(announcementForm);
-    const stationAreas = getStationAreas();
-
-    const premises = readAllPremises();
+    const [stationAreas, setStationAreas] = useState(() => getStationAreas());
+    const [premises, setPremises] = useState(() => readAllPremises());
     const [notices, setNotices] = useState(() => readClosures().filter((closure) => closure.kind === "access"));
+    const [publishing, setPublishing] = useState(false);
+    const [sharingNotice, setSharingNotice] = useState(false);
     const [notice, setNotice] = useState({
         business: "",
         area: "",
@@ -68,42 +69,72 @@ export default function NotificationsManager() {
     const [noticeLocation, setNoticeLocation] = useState<PickedLocation | null>(null);
 
     useEffect(() => {
-        return subscribeAnnouncements(() => {
+        let active = true;
+        void Promise.all([loadAnnouncements(), loadClosures(), loadAllPremises(), loadLrtData()])
+            .then(([, nextClosures, nextPremises]) => {
+                if (!active) return;
+                setAnnouncements(readAnnouncements());
+                setNotices(nextClosures.filter((closure) => closure.kind === "access"));
+                setPremises(nextPremises);
+                setStationAreas(getStationAreas());
+            })
+            .catch(() => {});
+        const unsubscribe = subscribeAnnouncements(() => {
             setAnnouncements(readAnnouncements());
+            setNotices(readClosures().filter((closure) => closure.kind === "access"));
         });
+        return () => {
+            active = false;
+            unsubscribe();
+        };
     }, []);
 
-    function publish(event: FormEvent) {
+    async function publish(event: FormEvent) {
         event.preventDefault();
         if (!form.title.trim() || !form.body.trim()) {
             toast.error("Add a title and a message.");
             return;
         }
-        publishAnnouncement(
-            {
-                title: form.title.trim(),
-                body: form.body.trim(),
-                type: form.type,
-                area: form.area === "all" ? undefined : form.area,
-                pinned: form.pinned,
-            },
-            actor,
-        );
-        setForm(announcementForm);
-        setAnnouncements(readAnnouncements());
-        toast.success("Announcement published and broadcast to public feed.");
+        setPublishing(true);
+        try {
+            await publishAnnouncement(
+                {
+                    title: form.title.trim(),
+                    body: form.body.trim(),
+                    type: form.type,
+                    area: form.area === "all" ? undefined : form.area,
+                    pinned: form.pinned,
+                },
+                actor,
+            );
+            setForm(announcementForm);
+            setAnnouncements(readAnnouncements());
+            toast.success("Announcement published and broadcast to public feed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not publish announcement.");
+        } finally {
+            setPublishing(false);
+        }
     }
 
-    function handleTogglePin(item: Announcement) {
-        toggleAnnouncementPin(item.id, actor);
-        setAnnouncements(readAnnouncements());
-        toast.success(item.pinned ? "Announcement unpinned." : "Announcement pinned to top of feed.");
+    async function handleTogglePin(item: Announcement) {
+        try {
+            await toggleAnnouncementPin(item.id);
+            setAnnouncements(readAnnouncements());
+            toast.success(item.pinned ? "Announcement unpinned." : "Announcement pinned to top of feed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update announcement.");
+        }
     }
 
-    function handleDelete(item: Announcement) {
-        deleteAnnouncement(item.id, actor);
-        setAnnouncements(readAnnouncements());
-        toast.success("Announcement removed.");
+    async function handleDelete(item: Announcement) {
+        try {
+            await deleteAnnouncement(item.id);
+            setAnnouncements(readAnnouncements());
+            toast.success("Announcement removed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not remove announcement.");
+        }
     }
 
     async function handleShare(item: Announcement) {
@@ -143,42 +174,43 @@ export default function NotificationsManager() {
         }
     }
 
-    function sendNotice(event: FormEvent) {
+    async function sendNotice(event: FormEvent) {
         event.preventDefault();
         const premise = premises.find((item) => item.id === notice.business);
         if (!premise || !notice.affected.trim() || !noticeLocation) {
             toast.error("Choose a business, describe the info and pin a location.");
             return;
         }
-        const now = new Date().toISOString();
-        const accessInfo = createAccessInfo(
-            {
-                title: notice.affected.trim(),
-                area: notice.area.trim(),
-                alternative: notice.alternative.trim(),
-                latitude: noticeLocation.latitude,
-                longitude: noticeLocation.longitude,
-                startAt: now,
-                endAt: notice.until ? new Date(notice.until).toISOString() : now,
-            },
-            actor,
-        );
-        const owners = readPremiseOwners(premise.id);
-        for (const recipient of owners) {
-            createNotification({
-                recipient,
-                type: "premise_access",
-                title: `Access update: ${premise.name}`,
-                body: [notice.affected.trim(), notice.alternative.trim(), notice.until ? `Until ${notice.until}.` : ""].filter(Boolean).join(" "),
-                destination: "business",
-                referenceId: accessInfo.id,
-                premiseId: premise.id,
-            });
+        setSharingNotice(true);
+        try {
+            const now = new Date().toISOString();
+            const accessInfo = await createAccessInfo(
+                {
+                    title: notice.affected.trim(),
+                    area: notice.area.trim(),
+                    alternative: notice.alternative.trim(),
+                    latitude: noticeLocation.latitude,
+                    longitude: noticeLocation.longitude,
+                    startAt: now,
+                    endAt: notice.until ? new Date(notice.until).toISOString() : now,
+                },
+                actor,
+            );
+            // Server-side RPC finds and notifies active premise owners near the pinned location.
+            const notified = await notifyNearbyPremises(accessInfo.id, 300);
+            setNotice({ business: "", area: "", affected: "", alternative: "", until: "" });
+            setNoticeLocation(null);
+            setNotices(readClosures().filter((closure) => closure.kind === "access"));
+            toast.success(
+                notified > 0
+                    ? `Access info published and ${notified} nearby premise owner${notified === 1 ? "" : "s"} notified.`
+                    : "Access info published. No linked premise owners were notified nearby.",
+            );
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not share access info.");
+        } finally {
+            setSharingNotice(false);
         }
-        setNotice({ business: "", area: "", affected: "", alternative: "", until: "" });
-        setNoticeLocation(null);
-        setNotices(readClosures().filter((closure) => closure.kind === "access"));
-        toast.success(owners.length ? "Access info published and the premise owner notified." : "Access info published. This premise has no linked account to notify.");
     }
 
     return (
@@ -280,8 +312,8 @@ export default function NotificationsManager() {
                                 onCheckedChange={(checked) => setForm((current) => ({ ...current, pinned: checked }))}
                             />
                         </div>
-                        <Button type="submit" className="w-full">
-                            Publish Announcement
+                        <Button type="submit" className="w-full" disabled={publishing}>
+                            {publishing ? "Publishing…" : "Publish Announcement"}
                         </Button>
                     </form>
 
@@ -440,8 +472,8 @@ export default function NotificationsManager() {
                             <Label>Location</Label>
                             <LocationPicker value={noticeLocation} onChange={setNoticeLocation} />
                         </div>
-                        <Button type="submit" className="w-full">
-                            Share info
+                        <Button type="submit" className="w-full" disabled={sharingNotice}>
+                            {sharingNotice ? "Sharing…" : "Share info"}
                         </Button>
                     </form>
 

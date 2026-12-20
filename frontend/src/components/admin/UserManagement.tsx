@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { readUsers, setUserActive, updateUserRole } from "@/lib/admin/users";
+import { loadUsers, readUsers, setUserActive, updateUserRole, type ManagedUser } from "@/lib/admin/users";
 import { useAuth } from "@/lib/auth/auth";
 import { roleLabels } from "@/lib/settings/user-display";
 import type { AppUser } from "@/types/user";
@@ -17,11 +17,30 @@ const roles = Object.keys(roleLabels) as AppUser["role"][];
 /** Super admin tool: search, filter, re-role and activate/deactivate accounts. */
 export default function UserManagement() {
     const { user: current } = useAuth();
-    const actor = current?.email ?? current?.name ?? "Super admin";
+    const currentEmail = current?.email ?? "";
 
-    const [users, setUsers] = useState(() => readUsers());
+    const [users, setUsers] = useState<ManagedUser[]>(() => readUsers());
+    const [loading, setLoading] = useState(true);
+    const [busyId, setBusyId] = useState<string>();
     const [query, setQuery] = useState("");
     const [roleFilter, setRoleFilter] = useState<AppUser["role"] | "all">("all");
+
+    useEffect(() => {
+        let active = true;
+        loadUsers()
+            .then((rows) => {
+                if (active) setUsers(rows);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load accounts.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const visible = users.filter((user) => {
         const matchesRole = roleFilter === "all" || user.role === roleFilter;
@@ -31,16 +50,30 @@ export default function UserManagement() {
         return matchesRole && matchesText;
     });
 
-    function changeRole(email: string, role: AppUser["role"]) {
-        updateUserRole(email, role, actor);
-        setUsers(readUsers());
-        toast.success(`${email} is now ${roleLabels[role]}.`);
+    async function changeRole(row: ManagedUser, role: AppUser["role"]) {
+        setBusyId(row.id);
+        try {
+            await updateUserRole(row.id, role);
+            setUsers(readUsers());
+            toast.success(`${row.email} is now ${roleLabels[role]}.`);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not update role.");
+        } finally {
+            setBusyId(undefined);
+        }
     }
 
-    function toggleActive(email: string, active: boolean) {
-        setUserActive(email, active, actor);
-        setUsers(readUsers());
-        toast.success(`${email} ${active ? "activated" : "deactivated"}.`);
+    async function toggleActive(row: ManagedUser, active: boolean) {
+        setBusyId(row.id);
+        try {
+            await setUserActive(row.id, active);
+            setUsers(readUsers());
+            toast.success(`${row.email} ${active ? "activated" : "deactivated"}.`);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not update account status.");
+        } finally {
+            setBusyId(undefined);
+        }
     }
 
     return (
@@ -89,16 +122,17 @@ export default function UserManagement() {
                         </TableHeader>
                         <TableBody>
                             {visible.map((row) => {
-                                const isSelf = row.email.toLowerCase() === actor.toLowerCase();
+                                const isSelf = row.id === current?.id || row.email.toLowerCase() === currentEmail.toLowerCase();
+                                const disabled = isSelf || busyId === row.id;
                                 return (
-                                    <TableRow key={row.email}>
+                                    <TableRow key={row.id}>
                                         <TableCell className="font-medium">{row.name}</TableCell>
                                         <TableCell className="text-muted-foreground">{row.email}</TableCell>
                                         <TableCell>
                                             <Select
                                                 value={row.role}
-                                                disabled={isSelf}
-                                                onValueChange={(value) => changeRole(row.email, value as AppUser["role"])}
+                                                disabled={disabled}
+                                                onValueChange={(value) => void changeRole(row, value as AppUser["role"])}
                                             >
                                                 <SelectTrigger className="h-8 w-40" aria-label={`Role for ${row.email}`}>
                                                     <SelectValue />
@@ -121,8 +155,8 @@ export default function UserManagement() {
                                             <div className="flex justify-end">
                                                 <Switch
                                                     checked={row.active}
-                                                    disabled={isSelf}
-                                                    onCheckedChange={(checked) => toggleActive(row.email, checked)}
+                                                    disabled={disabled}
+                                                    onCheckedChange={(checked) => void toggleActive(row, checked)}
                                                     aria-label={`${row.active ? "Deactivate" : "Activate"} ${row.email}`}
                                                 />
                                             </div>
@@ -133,7 +167,7 @@ export default function UserManagement() {
                             {visible.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                                        No accounts match these filters.
+                                        {loading ? "Loading accounts…" : "No accounts match these filters."}
                                     </TableCell>
                                 </TableRow>
                             )}

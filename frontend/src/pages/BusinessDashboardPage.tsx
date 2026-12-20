@@ -14,11 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useConstructionData } from "@/hooks/use-construction-data";
 import { useAuth } from "@/lib/auth/auth";
-import { currentNotices, premisesFor } from "@/lib/business/business";
-import { supportRequestsFor, supportTypeLabels } from "@/lib/business/support";
+import { currentNotices, loadOwnPremises, premisesFor } from "@/lib/business/business";
+import { loadSupportRequests, supportRequestsFor, supportTypeLabels } from "@/lib/business/support";
 import { AFFECTED_RADIUS_KM, isWithinRadius } from "@/lib/maps/geo";
-import { formatDate, formatDateTime, getTicketsForUser, isOpen } from "@/lib/tickets/tickets";
+import { formatDate, formatDateTime, getTicketsForUser, isOpen, loadTickets } from "@/lib/tickets/tickets";
 import { PATHS } from "@/routes";
 import type { AppUser } from "@/types/user";
 
@@ -33,26 +34,41 @@ export default function BusinessDashboardPage() {
 }
 
 function BusinessDashboard({ user, requestId }: { user: AppUser; requestId?: string }) {
+    useConstructionData();
     const requestsRef = useRef<HTMLDivElement>(null);
     const [selectedId, setSelectedId] = useState<string>();
-    // Tickets are read fresh each render; bump this after the owner edits one so it re-reads.
     const [, refreshTickets] = useReducer((n: number) => n + 1, 0);
-    const owner = user.email ?? user.ic ?? user.name;
+    const owner = user.id ?? user.email ?? user.name;
+    const [premises, setPremises] = useState(() => premisesFor(owner, user.businesses));
     const [requests, setRequests] = useState(() => supportRequestsFor(owner));
+    const [tickets, setTickets] = useState(() => getTicketsForUser(user.email));
     const [requesting, setRequesting] = useState(false);
     const [tab, setTab] = useState<"tickets" | "requests">(requestId ? "requests" : "tickets");
+
+    useEffect(() => {
+        let active = true;
+        void Promise.all([loadOwnPremises(), loadSupportRequests(), loadTickets()])
+            .then(([ownPremises, supportRows]) => {
+                if (!active) return;
+                setPremises(ownPremises);
+                setRequests(supportRows);
+                setTickets(getTicketsForUser(user.email));
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [user.id, user.email]);
 
     useEffect(() => {
         if (requestId) requestsRef.current?.scrollIntoView({ block: "start" });
     }, [requestId]);
 
-    const premises = premisesFor(owner, user.businesses);
     const origins = premises.map(({ name, latitude, longitude }) => ({ name, latitude, longitude }));
     // Same rule AccessNotices uses to decide what to list.
     const nearby = currentNotices().filter((closure) =>
         origins.some((origin) => isWithinRadius(origin, closure, AFFECTED_RADIUS_KM)),
     );
-    const tickets = getTicketsForUser(user.email);
     const selected = tickets.find((ticket) => ticket.id === selectedId);
 
     return (

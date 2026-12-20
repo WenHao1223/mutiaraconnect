@@ -1,24 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth";
+import { getSupabaseErrorMessage, supabase } from "@/lib/supabase";
 
 /**
- * Per-browser preferences (frontend only, kept in localStorage):
- *  - Theme is saved per device, so it also applies on the login page and to guests.
- *  - "Pause notifications" is saved per signed-in account.
- * Swap the storage calls for Supabase later; pages only use useSettings().
+ * User preferences:
+ *  - Theme stays per device in localStorage (applies to guests and the login page).
+ *  - Notification preference mirrors PROFILES.NOTIF_PAUSED in Supabase.
  */
 export type Theme = "light" | "dark";
 
 interface SettingsContextValue {
     theme: Theme;
     setTheme: (theme: Theme) => void;
-    /** false = every notification is paused. */
+    /** false = non-security notifications are paused on the user's Supabase profile. */
     notificationsEnabled: boolean;
     setNotificationsEnabled: (enabled: boolean) => void;
 }
 
 const THEME_KEY = "mutiaraconnect.theme";
-const NOTIFICATIONS_KEY = "mutiaraconnect.notifications-paused";
 
 function readTheme(): Theme {
     try {
@@ -30,32 +30,12 @@ function readTheme(): Theme {
     return "light";
 }
 
-/** Emails of accounts that paused notifications. */
-function readPaused(): string[] {
-    try {
-        const raw = JSON.parse(localStorage.getItem(NOTIFICATIONS_KEY) ?? "[]");
-        return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
-    } catch {
-        return [];
-    }
-}
-
-function writePaused(emails: string[]) {
-    try {
-        localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(emails));
-    } catch {
-        /* storage unavailable: the choice just won't survive a refresh */
-    }
-}
-
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-    const { user } = useAuth();
-    const accountKey = user?.email?.trim().toLowerCase() ?? null;
-
+    const { user, refreshUser } = useAuth();
     const [theme, setThemeState] = useState<Theme>(readTheme);
-    const [pausedAccounts, setPausedAccounts] = useState<string[]>(readPaused);
+    const [optimistic, setOptimistic] = useState<{ userId: string; enabled: boolean } | null>(null);
 
     // Keeps <html class="dark"> in sync (index.html sets it first to avoid a flash).
     useEffect(() => {
@@ -73,23 +53,40 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
     const setNotificationsEnabled = useCallback(
         (enabled: boolean) => {
-            if (!accountKey) return;
-            const rest = pausedAccounts.filter((email) => email !== accountKey);
-            const next = enabled ? rest : [...rest, accountKey];
-            writePaused(next);
-            setPausedAccounts(next);
+            const userId = user?.id;
+            if (!userId) return;
+            setOptimistic({ userId, enabled });
+            void (async () => {
+                const { error } = await supabase
+                    .from("profiles")
+                    .update({ notif_paused: !enabled })
+                    .eq("profile_id", userId);
+                if (error) {
+                    setOptimistic(null);
+                    toast.error(getSupabaseErrorMessage(error, "Could not update notification preference."));
+                    return;
+                }
+                await refreshUser();
+                setOptimistic(null);
+            })();
         },
-        [accountKey, pausedAccounts],
+        [user, refreshUser],
     );
+
+    const notificationsEnabled = user
+        ? optimistic && optimistic.userId === user.id
+            ? optimistic.enabled
+            : !user.notifPaused
+        : true;
 
     const value = useMemo<SettingsContextValue>(
         () => ({
             theme,
             setTheme,
-            notificationsEnabled: accountKey ? !pausedAccounts.includes(accountKey) : true,
+            notificationsEnabled,
             setNotificationsEnabled,
         }),
-        [theme, setTheme, accountKey, pausedAccounts, setNotificationsEnabled],
+        [theme, setTheme, notificationsEnabled, setNotificationsEnabled],
     );
 
     return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;

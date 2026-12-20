@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, CircleParking, Clock, ExternalLink, Inbox, MapPin, Search, Signpost, Store, Truck, UserRound, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import SupportStatusBadge from "@/components/business/SupportStatusBadge";
@@ -9,9 +9,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { readAllPremises } from "@/lib/admin/users";
+import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { useAuth } from "@/lib/auth/auth";
 import {
+    loadSupportRequests,
     readSupportRequests,
     respondToSupportRequest,
     supportStatusMeta,
@@ -40,11 +41,32 @@ export default function SupportRequestAdmin() {
     const actor = user?.email ?? user?.name ?? "Admin";
 
     const [requests, setRequests] = useState(() => readSupportRequests());
+    const [premises, setPremises] = useState(() => readAllPremises());
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
     const [filter, setFilter] = useState<Filter>("pending");
     const [query, setQuery] = useState("");
     const [selectedId, setSelectedId] = useState<string>();
-    const [editing, setEditing] = useState(false);
     const [reply, setReply] = useState("");
+
+    useEffect(() => {
+        let active = true;
+        void Promise.all([loadSupportRequests(), loadAllPremises()])
+            .then(([rows, nextPremises]) => {
+                if (!active) return;
+                setRequests(rows);
+                setPremises(nextPremises);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load support requests.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const count = (value: Filter) =>
         value === "all" ? requests.length : requests.filter((request) => request.status === value).length;
@@ -65,27 +87,33 @@ export default function SupportRequestAdmin() {
     }
 
     const selected = requests.find((request) => request.id === selectedId);
-    // Pending requests always show the reply form; answered ones only after "Edit response".
-    const showForm = !!selected && (selected.status === "pending" || editing);
+    // Support requests are answered once via FN_REPLY_SUPPORT_REQUEST.
+    const showForm = !!selected && selected.status === "pending";
 
     function select(id: string | undefined) {
         setSelectedId(id);
-        setEditing(false);
         setReply("");
     }
 
-    function respond(decision: Decision) {
+    async function respond(decision: Decision) {
         if (!selected) return;
         const message = reply.trim() || `Request ${supportStatusMeta[decision].label.toLowerCase()}.`;
-        respondToSupportRequest(selected.id, decision, message, actor);
-        setRequests(readSupportRequests());
-        select(undefined);
-        toast.success(`${selected.id} marked ${supportStatusMeta[decision].label.toLowerCase()}.`);
+        setSubmitting(true);
+        try {
+            await respondToSupportRequest(selected.id, decision, message, actor);
+            setRequests(readSupportRequests());
+            select(undefined);
+            toast.success(`${selected.id} marked ${supportStatusMeta[decision].label.toLowerCase()}.`);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not reply to support request.");
+        } finally {
+            setSubmitting(false);
+        }
     }
 
     const TypeIcon = selected ? typeIcons[selected.type] : Inbox;
     // The request only stores which premise; its pin comes from the premise itself (gone if the owner removed it).
-    const premise = selected ? readAllPremises().find((item) => item.id === selected.premiseId) : undefined;
+    const premise = selected ? premises.find((item) => item.id === selected.premiseId) : undefined;
 
     return (
         <div className="rounded-xl border bg-card p-5 shadow-sm">
@@ -123,7 +151,7 @@ export default function SupportRequestAdmin() {
                 {visible.length === 0 ? (
                     <div className="mt-4 rounded-lg bg-muted px-4 py-8 text-center">
                         <Inbox className="mx-auto size-8 text-muted-foreground" aria-hidden />
-                        <p className="mt-2 text-sm font-medium">No support requests here</p>
+                        <p className="mt-2 text-sm font-medium">{loading ? "Loading support requests…" : "No support requests here"}</p>
                         <p className="mt-1 text-sm text-muted-foreground">
                             Businesses ask from the support desk on their dashboard.
                         </p>
@@ -221,7 +249,7 @@ export default function SupportRequestAdmin() {
 
                             <p className="mt-4 text-sm">{selected.note}</p>
 
-                            {selected.reply && !editing && (
+                            {selected.reply && (
                                 <div className="mt-5 rounded-lg bg-muted px-4 py-3 text-sm">
                                     <p>
                                         <span className="font-semibold">Response:</span> {selected.reply}
@@ -231,17 +259,6 @@ export default function SupportRequestAdmin() {
                                             {selected.repliedBy} · {formatDateTime(selected.repliedAt)}
                                         </p>
                                     )}
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="mt-3"
-                                        onClick={() => {
-                                            setReply(selected.reply ?? "");
-                                            setEditing(true);
-                                        }}
-                                    >
-                                        Edit response
-                                    </Button>
                                 </div>
                             )}
 
@@ -266,16 +283,11 @@ export default function SupportRequestAdmin() {
                                         />
                                     </div>
                                     <div className="flex flex-wrap justify-end gap-2">
-                                        {editing && (
-                                            <Button variant="ghost" onClick={() => setEditing(false)}>
-                                                Cancel
-                                            </Button>
-                                        )}
-                                        <Button variant="outline" onClick={() => respond("declined")}>
+                                        <Button variant="outline" disabled={submitting} onClick={() => void respond("declined")}>
                                             <X className="size-4" /> Decline
                                         </Button>
-                                        <Button onClick={() => respond("arranged")}>
-                                            <Check className="size-4" /> Arrange
+                                        <Button disabled={submitting} onClick={() => void respond("arranged")}>
+                                            <Check className="size-4" /> {submitting ? "Saving…" : "Arrange"}
                                         </Button>
                                     </div>
                                 </div>

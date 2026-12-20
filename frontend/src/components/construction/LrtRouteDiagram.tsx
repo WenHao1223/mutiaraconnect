@@ -4,7 +4,7 @@ import StationDetailsDialog from "@/components/construction/StationDetailsDialog
 import lrtPhoto from "@/assets/penang-lrt.png";
 import { Badge } from "@/components/ui/badge";
 import { scheduleStatusLabels, scheduleStatusTone } from "@/lib/admin/schedule";
-import { readLrtStations, readStationsByLine } from "@/lib/lrt/stations";
+import { readStationsByLine, useLrtData } from "@/lib/lrt/stations";
 import { cn } from "@/lib/utils";
 import type { LrtStation, StationConstructionStatus } from "@/types/lrt";
 
@@ -75,8 +75,8 @@ const statuses: StationConstructionStatus[] = ["upcoming", "ongoing", "completed
  * the station list, and holds still for people who ask for reduced motion.
  */
 export default function LrtRouteDiagram() {
-    const stations = useMemo(() => readLrtStations(), []);
-    const branch = useMemo(() => readStationsByLine("cross_channel"), []);
+    const { stations } = useLrtData();
+    const branch = useMemo(() => (stations.length > 0 ? readStationsByLine("cross_channel") : []), [stations]);
     const reduced = useMemo(
         () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         [],

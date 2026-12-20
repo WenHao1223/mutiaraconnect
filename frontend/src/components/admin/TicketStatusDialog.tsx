@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -32,12 +33,22 @@ export default function TicketStatusDialog({
 }: TicketStatusDialogProps) {
     const [status, setStatus] = useState<TicketStatus>(ticket.status);
     const [message, setMessage] = useState("");
+    const [saving, setSaving] = useState(false);
 
-    function save() {
+    const currentIndex = STATUS_ORDER.indexOf(ticket.status);
+
+    async function save() {
         const text = message.trim() || `Status set to ${statusMeta[status].label}.`;
-        const updated = updateTicketStatus(ticket.id, status, text, actor);
-        if (updated) onUpdated(updated);
-        onOpenChange(false);
+        setSaving(true);
+        try {
+            const updated = await updateTicketStatus(ticket.id, status, text, actor);
+            if (updated) onUpdated(updated);
+            onOpenChange(false);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update ticket.");
+        } finally {
+            setSaving(false);
+        }
     }
 
     return (
@@ -56,8 +67,8 @@ export default function TicketStatusDialog({
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                {STATUS_ORDER.map((value) => (
-                                    <SelectItem key={value} value={value}>
+                                {STATUS_ORDER.map((value, idx) => (
+                                    <SelectItem key={value} value={value} disabled={idx < currentIndex}>
                                         {statusMeta[value].label}
                                     </SelectItem>
                                 ))}
@@ -78,10 +89,12 @@ export default function TicketStatusDialog({
                 </div>
 
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
+                    <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
-                    <Button onClick={save}>Save update</Button>
+                    <Button disabled={saving} onClick={() => void save()}>
+                        {saving ? "Saving…" : "Save update"}
+                    </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { MapPinned } from "lucide-react";
 import { toast } from "sonner";
 import RoadPathPicker from "@/components/road/RoadPathPicker";
@@ -10,9 +10,15 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { createClosure, readClosures, setClosureSchedule, setClosureStatus } from "@/lib/admin/closures";
-import { readSchedule, scheduleStatusLabels } from "@/lib/admin/schedule";
-import { readAllPremises } from "@/lib/admin/users";
+import {
+    createClosure,
+    loadClosures,
+    readClosures,
+    setClosureSchedule,
+    setClosureStatus,
+} from "@/lib/admin/closures";
+import { loadSchedule, readSchedule, scheduleStatusLabels } from "@/lib/admin/schedule";
+import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { useAuth } from "@/lib/auth/auth";
 import { AFFECTED_RADIUS_KM } from "@/lib/maps/geo";
 import { CLOSURE_STATUS_LABEL, CLOSURE_STATUSES } from "@/lib/maps/mapConfig";
@@ -67,13 +73,31 @@ const onlyClosures = () => readClosures().filter((closure) => closure.kind === "
 /** Admin tool: set temporary road closures and move them through their lifecycle. */
 export default function ClosureManager() {
     const { user } = useAuth();
-    const actor = user?.email ?? user?.name ?? "Admin";
+    const actor = user?.name ?? user?.email ?? "Admin";
 
-    const premises = readAllPremises();
+    const [premises, setPremises] = useState(() => readAllPremises());
     const [closures, setClosures] = useState(onlyClosures);
+    const [schedules, setSchedules] = useState(() => readSchedule());
+    const [saving, setSaving] = useState(false);
     const [form, setForm] = useState(emptyForm);
     const [path, setPath] = useState<RoadPoint[]>([]);
-    const schedules = readSchedule();
+
+    useEffect(() => {
+        let active = true;
+        void Promise.all([loadClosures(), loadSchedule(), loadAllPremises()])
+            .then(([nextClosures, nextSchedules, nextPremises]) => {
+                if (!active) return;
+                setClosures(nextClosures.filter((closure) => closure.kind === "closure"));
+                setSchedules(nextSchedules);
+                setPremises(nextPremises);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load closures.");
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
     const scheduleOptions = (area: string) => [...schedules].sort((a, b) => {
         const matchesArea = (value: string) => Boolean(area.trim()) && value.trim().toLowerCase() === area.trim().toLowerCase();
         return Number(matchesArea(b.area)) - Number(matchesArea(a.area))
@@ -85,7 +109,7 @@ export default function ClosureManager() {
     // Built from the road so every closure title follows the same format.
     const title = closureTitle(form.road, form.detail, form.timed ? { from: form.from, to: form.to } : undefined);
 
-    function submit(event: FormEvent) {
+    async function submit(event: FormEvent) {
         event.preventDefault();
         if (!schedules.some((schedule) => schedule.id === form.scheduleId)) {
             toast.error("Select the construction schedule this road closure belongs to.");
@@ -101,43 +125,60 @@ export default function ClosureManager() {
         }
         // The pin sits on the middle of the drawn road.
         const location = path[Math.floor(path.length / 2)];
-        createClosure(
-            {
-                scheduleId: form.scheduleId,
-                title,
-                road: form.road.trim(),
-                area: form.area.trim(),
-                reason: form.reason.trim(),
-                // Routes to shops are planned around the drawn road, so closures carry no fixed detour.
-                alternative: "",
-                pedestrian: form.pedestrian.trim() || undefined,
-                extent: form.extent,
-                hours: form.timed ? { from: form.from, to: form.to } : undefined,
-                path,
-                latitude: location.latitude,
-                longitude: location.longitude,
-                startAt: toIso(form.startAt),
-                endAt: toIso(form.endAt),
-                // New closures follow their dates: upcoming until they start, then closed, then reopened.
-                status: "active",
-            },
-            actor,
-        );
-        setForm(emptyForm);
-        setPath([]);
-        setClosures(onlyClosures());
-        toast.success("Road closure and public announcement published.");
+        setSaving(true);
+        try {
+            await createClosure(
+                {
+                    scheduleId: form.scheduleId,
+                    title,
+                    road: form.road.trim(),
+                    area: form.area.trim(),
+                    reason: form.reason.trim(),
+                    // Routes to shops are planned around the drawn road, so closures carry no fixed detour.
+                    alternative: "",
+                    pedestrian: form.pedestrian.trim() || undefined,
+                    extent: form.extent,
+                    hours: form.timed ? { from: form.from, to: form.to } : undefined,
+                    path,
+                    latitude: location.latitude,
+                    longitude: location.longitude,
+                    startAt: toIso(form.startAt),
+                    endAt: toIso(form.endAt),
+                    // New closures follow their dates: upcoming until they start, then closed, then reopened.
+                    status: "active",
+                },
+                actor,
+            );
+            setForm(emptyForm);
+            setPath([]);
+            setClosures(onlyClosures());
+            setSchedules(readSchedule());
+            toast.success("Road closure and public announcement published.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not publish road closure.");
+        } finally {
+            setSaving(false);
+        }
     }
 
-    function changeStatus(id: string, status: ClosureStatus) {
-        setClosureStatus(id, status, actor);
-        setClosures(onlyClosures());
+    async function changeStatus(id: string, status: ClosureStatus) {
+        try {
+            await setClosureStatus(id, status);
+            setClosures(onlyClosures());
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update closure status.");
+        }
     }
 
-    function changeSchedule(id: string, scheduleId: string) {
-        setClosureSchedule(id, scheduleId, actor);
-        setClosures(onlyClosures());
-        toast.success("Construction schedule updated.");
+    async function changeSchedule(id: string, scheduleId: string) {
+        try {
+            await setClosureSchedule(id, scheduleId);
+            setClosures(onlyClosures());
+            setSchedules(readSchedule());
+            toast.success("Construction schedule updated.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update construction schedule.");
+        }
     }
 
     return (
@@ -309,8 +350,8 @@ export default function ClosureManager() {
                             <Label>Closed road</Label>
                             <RoadPathPicker path={path} onPathChange={setPath} extent={form.extent} />
                         </div>
-                        <Button type="submit" className="w-full" disabled={schedules.length === 0}>
-                            Publish closure
+                        <Button type="submit" className="w-full" disabled={schedules.length === 0 || saving}>
+                            {saving ? "Publishing…" : "Publish closure"}
                         </Button>
                     </form>
                 </CardContent>

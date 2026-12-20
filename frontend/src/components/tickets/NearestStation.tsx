@@ -1,5 +1,5 @@
 import { TrainFront } from "lucide-react";
-import { nearestStation } from "@/lib/lrt/stations";
+import { nearestStation, useLrtData } from "@/lib/lrt/stations";
 import { formatDistance } from "@/lib/maps/geo";
 import type { Coordinates } from "@/lib/maps/maps";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,10 @@ export default function NearestStation({
     point: Coordinates;
     className?: string;
 }) {
-    const { station, km } = nearestStation(point);
+    useLrtData();
+    const match = nearestStation(point);
+    if (!match) return null;
+    const { station, km } = match;
     return (
         <p className={cn("flex items-center gap-1.5 text-sm text-muted-foreground", className)}>
             <TrainFront className="size-4 shrink-0" aria-hidden />

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight, ExternalLink, HardHat, Info, MapPin, Search, Store, TrafficCone, type LucideIcon } from "lucide-react";
 import LocationPicker from "@/components/custom/LocationPicker";
@@ -7,7 +7,8 @@ import { badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { readAllPremises } from "@/lib/admin/users";
+import { useConstructionData } from "@/hooks/use-construction-data";
+import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { currentNotices, noticeTypeStyles, worksNear } from "@/lib/business/business";
 import { AFFECTED_RADIUS_KM, isWithinRadius } from "@/lib/maps/geo";
 import { formatDate } from "@/lib/tickets/tickets";
@@ -63,12 +64,26 @@ function timeline({ notices, works }: { notices: RoadClosure[]; works: Construct
 
 /** Public page: shops affected by the works, what changed, how to reach them, and that they're open. */
 export default function BusinessNoticesPage() {
+    useConstructionData();
+    const [premises, setPremises] = useState(readAllPremises);
     const [query, setQuery] = useState("");
     const [areaFilter, setAreaFilter] = useState(ALL_AREAS);
     const [selectedId, setSelectedId] = useState<string>();
 
+    useEffect(() => {
+        let active = true;
+        void loadAllPremises()
+            .then((rows) => {
+                if (active) setPremises(rows);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, []);
+
     const closures = currentNotices();
-    const affected = readAllPremises()
+    const affected = premises
         .map((premise) => {
             const notices = closures.filter((closure) => isWithinRadius(premise, closure, AFFECTED_RADIUS_KM));
             const works = worksNear(premise);

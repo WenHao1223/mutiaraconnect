@@ -40,8 +40,9 @@ export default function SupportRequestDialog({
     const [premiseId, setPremiseId] = useState(premises[0]?.id ?? "");
     const [note, setNote] = useState("");
     const [error, setError] = useState<string>();
+    const [saving, setSaving] = useState(false);
 
-    function save() {
+    async function save() {
         const premise = premises.find((item) => item.id === premiseId);
         if (!premise) {
             setError("Choose a premise.");
@@ -51,18 +52,25 @@ export default function SupportRequestDialog({
             setError("Tell us what you need, in a sentence or two.");
             return;
         }
-        const request = submitSupportRequest({
-            owner,
-            ownerName,
-            premiseId: premise.id,
-            premiseName: premise.name,
-            type,
-            note: note.trim(),
-        });
-        onSubmitted(request);
-        setNote("");
-        setError(undefined);
-        onOpenChange(false);
+        setSaving(true);
+        try {
+            const request = await submitSupportRequest({
+                owner,
+                ownerName,
+                premiseId: premise.id,
+                premiseName: premise.name,
+                type,
+                note: note.trim(),
+            });
+            onSubmitted(request);
+            setNote("");
+            setError(undefined);
+            onOpenChange(false);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not send support request.");
+        } finally {
+            setSaving(false);
+        }
     }
 
     return (
@@ -125,10 +133,12 @@ export default function SupportRequestDialog({
                 </div>
 
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>
+                    <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
-                    <Button onClick={save}>Send request</Button>
+                    <Button disabled={saving} onClick={() => void save()}>
+                        {saving ? "Sending…" : "Send request"}
+                    </Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

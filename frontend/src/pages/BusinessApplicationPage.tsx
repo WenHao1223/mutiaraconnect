@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { ArrowLeft, BadgeCheck, ClipboardCheck, ExternalLink, Minus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
@@ -13,10 +13,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/lib/auth/auth";
-import { findApplication, premiseRequestsFor, readPremises, readRemovedPremiseIds, removePremise, submitApplication } from "@/lib/business/business";
+import {
+    findApplication,
+    loadApplications,
+    loadOwnPremises,
+    premiseRequestsFor,
+    removePremise,
+    submitApplication,
+} from "@/lib/business/business";
+import type { ExtendedBusinessApplication } from "@/lib/mappers";
 import { cn } from "@/lib/utils";
 import { PATHS } from "@/routes";
-import type { ApplicationStatus, BusinessApplication } from "@/types/business";
+import type { ApplicationStatus } from "@/types/business";
 import type { BusinessProfile } from "@/types/user";
 
 /** Coloured left edge, like the access notice cards. */
@@ -131,23 +139,46 @@ function BusinessDetails({ business, onRemove }: { business: BusinessDetailsData
 }
 
 export default function BusinessApplicationPage() {
-    const { user } = useAuth();
-    const applicantKey = user ? user.email ?? user.ic ?? user.name : "";
-    const [application, setApplication] = useState<BusinessApplication | undefined>(() => findApplication(applicantKey));
-    const [extraPremises] = useState<BusinessProfile[]>(() => readPremises(applicantKey));
-    // Extra shops need an admin's approval too; approved ones show up in extraPremises.
-    const [premiseRequests, setPremiseRequests] = useState(() => premiseRequestsFor(applicantKey));
-    const [removedIds, setRemovedIds] = useState<string[]>(() => readRemovedPremiseIds(applicantKey));
+    const { user, loading: authLoading, refreshUser } = useAuth();
+    const applicantKey = user ? user.id ?? user.email ?? user.name : "";
+    const [application, setApplication] = useState<ExtendedBusinessApplication | undefined>(() =>
+        findApplication(applicantKey),
+    );
+    const [premises, setPremises] = useState<BusinessProfile[]>(() => user?.businesses ?? []);
+    const [premiseRequests, setPremiseRequests] = useState<ExtendedBusinessApplication[]>(() =>
+        premiseRequestsFor(applicantKey),
+    );
     // A rejected applicant can open the form again to submit a fresh application.
     const [reapplying, setReapplying] = useState(false);
+
+    useEffect(() => {
+        if (!user?.id) return;
+        let active = true;
+        void Promise.all([loadApplications(), loadOwnPremises()])
+            .then(([, ownPremises]) => {
+                if (!active) return;
+                setApplication(findApplication(user.id ?? user.email));
+                setPremiseRequests(premiseRequestsFor(user.id ?? user.email));
+                setPremises(ownPremises);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [user?.id, user?.email]);
+
+    if (authLoading) {
+        return (
+            <div className="flex flex-1 items-center justify-center py-16 text-sm text-muted-foreground">
+                Loading account…
+            </div>
+        );
+    }
 
     // Applying needs an account, so guests are sent to sign in and then brought back.
     if (!user) return <Navigate to={PATHS.login} state={{ from: PATHS.profileBusiness }} replace />;
 
     const isBusiness = user.role === "business_premise";
-    const premises: BusinessProfile[] = [...(user.businesses ?? []), ...extraPremises].filter(
-        (premise) => !removedIds.includes(premise.id),
-    );
 
     const backLink = (
         <Link
@@ -197,9 +228,16 @@ export default function BusinessApplicationPage() {
                                     <BusinessDetails
                                         business={premise}
                                         onRemove={() => {
-                                            removePremise(applicantKey, premise.id);
-                                            setRemovedIds((current) => [...current, premise.id]);
-                                            toast.success(`${premise.name} was removed from your account.`);
+                                            void (async () => {
+                                                try {
+                                                    await removePremise(applicantKey, premise.id);
+                                                    setPremises((current) => current.filter((p) => p.id !== premise.id));
+                                                    await refreshUser();
+                                                    toast.success(`${premise.name} was removed from your account.`);
+                                                } catch (err) {
+                                                    toast.error(err instanceof Error ? err.message : "Could not remove premise.");
+                                                }
+                                            })();
                                         }}
                                     />
                                 </div>
@@ -243,23 +281,24 @@ export default function BusinessApplicationPage() {
                     description="Register another shop. An admin checks it before it's added to your account."
                     submitLabel="Send for approval"
                     withApplicationDetails
-                    onSubmit={({ businessName, registrationNumber, location, businessType, contactPhone, documents }) => {
-                        const request = submitApplication({
-                            kind: "premise",
-                            applicant: applicantKey,
-                            email: user.email,
-                            applicantName: user.name,
-                            businessName,
-                            registrationNumber,
-                            businessType: businessType ?? "other",
-                            contactPhone: contactPhone ?? "",
-                            documents: documents ?? [],
-                            premiseAddress: location.address,
-                            latitude: location.latitude,
-                            longitude: location.longitude,
-                        });
-                        setPremiseRequests((current) => [request, ...current]);
-                        toast.success(`${request.businessName} was sent to an admin for approval.`);
+                    onSubmit={async ({ businessName, registrationNumber, location, businessType, contactPhone, files }) => {
+                        try {
+                            const request = await submitApplication({
+                                kind: "premise",
+                                businessName,
+                                registrationNumber,
+                                businessType: businessType ?? "other",
+                                contactPhone: contactPhone ?? "",
+                                files: files ?? [],
+                                premiseAddress: location.address,
+                                latitude: location.latitude,
+                                longitude: location.longitude,
+                            });
+                            setPremiseRequests((current) => [request, ...current]);
+                            toast.success(`${request.businessName} was sent to an admin for approval.`);
+                        } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Could not submit premise request.");
+                        }
                     }}
                 />
             </div>
@@ -292,23 +331,25 @@ export default function BusinessApplicationPage() {
                 description="Tell us about the business you'd like to register."
                 submitLabel="Submit application"
                 withApplicationDetails
-                onSubmit={({ businessName, registrationNumber, location, businessType, contactPhone, documents }) => {
-                    const applied = submitApplication({
-                        applicant: applicantKey,
-                        email: user.email,
-                        applicantName: user.name,
-                        businessName,
-                        registrationNumber,
-                        businessType: businessType ?? "other",
-                        contactPhone: contactPhone ?? "",
-                        documents: documents ?? [],
-                        premiseAddress: location.address,
-                        latitude: location.latitude,
-                        longitude: location.longitude,
-                    });
-                    setApplication(applied);
-                    setReapplying(false);
-                    toast.success("Your business account application has been submitted.");
+                onSubmit={async ({ businessName, registrationNumber, location, businessType, contactPhone, files }) => {
+                    try {
+                        const applied = await submitApplication({
+                            kind: "account",
+                            businessName,
+                            registrationNumber,
+                            businessType: businessType ?? "other",
+                            contactPhone: contactPhone ?? "",
+                            files: files ?? [],
+                            premiseAddress: location.address,
+                            latitude: location.latitude,
+                            longitude: location.longitude,
+                        });
+                        setApplication(applied);
+                        setReapplying(false);
+                        toast.success("Your business account application has been submitted.");
+                    } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not submit application.");
+                    }
                 }}
             />
         );

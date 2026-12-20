@@ -11,7 +11,7 @@ import { useConstructionData } from "@/hooks/use-construction-data";
 import { announcementDestination, announcementUrl } from "@/lib/announcementLinks";
 import { constructionAdvisories } from "@/lib/constructionRelations";
 import type { RoadClosure } from "@/types/road-closure";
-import { readLrtStations } from "@/lib/lrt/stations";
+import { useLrtData } from "@/lib/lrt/stations";
 import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
 import type { LrtStation } from "@/types/lrt";
@@ -33,7 +33,7 @@ function formatDate(iso: string): string {
 
 export default function ConstructionUpdatesPage() {
     const { schedules: scheduleItems, announcements, closures } = useConstructionData();
-    const stations = useMemo(() => readLrtStations(), []);
+    const { stations } = useLrtData();
     const [statusFilter, setStatusFilter] = useState<ScheduleStatus | "all">("all");
     const [areaFilter, setAreaFilter] = useState("all");
     const [query, setQuery] = useState("");

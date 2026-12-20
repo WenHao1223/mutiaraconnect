@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Camera, Search } from "lucide-react";
 import { toast } from "sonner";
 import CategoryBadge from "@/components/tickets/CategoryBadge";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAuth } from "@/lib/auth/auth";
-import { formatDate, getAllTickets, matchesTicketQuery, STATUS_ORDER, statusMeta } from "@/lib/tickets/tickets";
+import { formatDate, getAllTickets, loadTickets, matchesTicketQuery, STATUS_ORDER, statusMeta } from "@/lib/tickets/tickets";
 import type { Ticket, TicketStatus } from "@/types/ticket";
 
 type StatusFilter = TicketStatus | "all";
@@ -22,15 +22,33 @@ type StatusFilter = TicketStatus | "all";
  */
 export default function TicketAdmin() {
     const { user } = useAuth();
-    const actor = user?.email ?? user?.name ?? "Admin";
+    const actor = user?.name ?? user?.email ?? "Admin";
 
     const [tickets, setTickets] = useState<Ticket[]>(() => getAllTickets());
+    const [loading, setLoading] = useState(true);
     const [query, setQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
     const [selectedId, setSelectedId] = useState<string>();
     // The ticket shown in the side panel, and the one in the Update dialog.
     const [viewing, setViewing] = useState<Ticket>();
     const [editing, setEditing] = useState<Ticket>();
+
+    useEffect(() => {
+        let active = true;
+        loadTickets()
+            .then((rows) => {
+                if (active) setTickets(rows);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load tickets.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const visible = tickets.filter(
         (ticket) =>
@@ -154,7 +172,7 @@ export default function TicketAdmin() {
                             {visible.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
-                                        No tickets match these filters.
+                                        {loading ? "Loading tickets…" : "No tickets match these filters."}
                                     </TableCell>
                                 </TableRow>
                             )}

@@ -46,7 +46,7 @@ import {
     subscribeAnnouncements,
 } from "@/lib/admin/announcements";
 import { useAuth } from "@/lib/auth/auth";
-import { getStationAreas } from "@/lib/lrt/stations";
+import { getStationAreas, useLrtData } from "@/lib/lrt/stations";
 import { useSettings } from "@/lib/settings/settings";
 import { cn } from "@/lib/utils";
 import { PATHS } from "@/routes";
@@ -158,11 +158,12 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
         target?.scrollIntoView({ block: "start" });
     }, [targetId]);
 
+    const { stations: lrtStations } = useLrtData();
     const areas = useMemo(() => {
-        const stationAreas = getStationAreas();
+        const stationAreas = lrtStations.length > 0 ? getStationAreas() : [];
         const announcementAreas = items.map((item) => item.area).filter((a): a is string => Boolean(a));
         return Array.from(new Set([...stationAreas, ...announcementAreas])).sort();
-    }, [items]);
+    }, [items, lrtStations]);
 
     const sortedItems = useMemo(() => {
         return sortAnnouncements(items);

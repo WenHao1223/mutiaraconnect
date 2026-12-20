@@ -1,16 +1,21 @@
 import { useSyncExternalStore } from "react";
-import { readAnnouncements, subscribeAnnouncements } from "@/lib/admin/announcements";
+import { loadAnnouncements, readAnnouncements, subscribeAnnouncements } from "@/lib/admin/announcements";
+import { fetchClosureRecords, readClosureStatesCache } from "@/lib/admin/closureRecords";
 import { readClosures } from "@/lib/admin/closures";
+import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
 import { readSchedule } from "@/lib/admin/schedule";
 import { timeStatus } from "@/lib/road/closureDisplay";
 
 function readData() {
     const closures = readClosures();
+    const dbStates = readClosureStatesCache();
     return {
         closures,
         schedules: readSchedule(),
         announcements: readAnnouncements(),
-        closureStates: Object.fromEntries(closures.map((item) => [item.id, timeStatus(item).state])),
+        closureStates: Object.fromEntries(
+            closures.map((item) => [item.id, dbStates[item.id] ?? timeStatus(item).state]),
+        ),
     };
 }
 
@@ -18,14 +23,25 @@ let snapshot: ReturnType<typeof readData> | undefined;
 let signature = "";
 const listeners = new Set<() => void>();
 let stop: (() => void) | undefined;
+let initialFetchStarted = false;
 
-function refresh() {
+function refreshLocal() {
     const next = readData();
     const nextSignature = JSON.stringify(next);
     if (signature === nextSignature) return;
     snapshot = next;
     signature = nextSignature;
     listeners.forEach((listener) => listener());
+}
+
+/** Pull fresh closures, schedules, and announcements from Supabase. */
+export async function refreshConstructionData(): Promise<void> {
+    try {
+        await Promise.all([fetchClosureRecords(), fetchScheduleRecords(), loadAnnouncements()]);
+    } catch {
+        // Keep last good snapshot on transient network error.
+    }
+    refreshLocal();
 }
 
 function getSnapshot() {
@@ -36,24 +52,32 @@ function getSnapshot() {
     return snapshot;
 }
 
-/** One shared clock keeps overnight restrictions and expired records fresh across all public views. */
+/** Shared store keeps public construction data fresh across views and tabs via Supabase. */
 export function subscribeConstructionData(listener: () => void) {
     listeners.add(listener);
     if (!stop) {
-        const unsubscribe = subscribeAnnouncements(refresh);
-        window.addEventListener("storage", refresh);
-        window.addEventListener("focus", refresh);
-        document.addEventListener("visibilitychange", refresh);
-        const timer = window.setInterval(refresh, 30_000);
+        const unsubscribe = subscribeAnnouncements(refreshLocal);
+        const onFocus = () => {
+            void refreshConstructionData();
+        };
+        window.addEventListener("focus", onFocus);
+        document.addEventListener("visibilitychange", onFocus);
+        const timer = window.setInterval(() => {
+            void refreshConstructionData();
+        }, 60_000);
         stop = () => {
             unsubscribe();
-            window.removeEventListener("storage", refresh);
-            window.removeEventListener("focus", refresh);
-            document.removeEventListener("visibilitychange", refresh);
+            window.removeEventListener("focus", onFocus);
+            document.removeEventListener("visibilitychange", onFocus);
             window.clearInterval(timer);
         };
     }
-    refresh();
+    if (!initialFetchStarted) {
+        initialFetchStarted = true;
+        void refreshConstructionData();
+    } else {
+        refreshLocal();
+    }
     return () => {
         listeners.delete(listener);
         if (listeners.size === 0) {

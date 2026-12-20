@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, ChevronDown, Pencil, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -9,10 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { readAnnouncements } from "@/lib/admin/announcements";
-import { readClosures } from "@/lib/admin/closures";
+import { loadAnnouncements, readAnnouncements } from "@/lib/admin/announcements";
+import { loadClosures, readClosures } from "@/lib/admin/closures";
 import {
     createScheduleItem,
+    loadSchedule,
     readSchedule,
     scheduleStatusLabels,
     scheduleStatusTone,
@@ -20,7 +21,7 @@ import {
     type NewScheduleInput,
 } from "@/lib/admin/schedule";
 import { useAuth } from "@/lib/auth/auth";
-import { readLrtStations } from "@/lib/lrt/stations";
+import { loadLrtData, readLrtStations } from "@/lib/lrt/stations";
 import { cn } from "@/lib/utils";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
@@ -63,8 +64,12 @@ interface RelationshipOption {
 /** Admin tool: create and edit schedules and their explicitly selected relationships. */
 export default function ScheduleManager() {
     const { user } = useAuth();
-    const actor = user?.email ?? user?.name ?? "Admin";
+    const actor = user?.name ?? user?.email ?? "Admin";
     const [items, setItems] = useState(() => readSchedule());
+    const [announcements, setAnnouncements] = useState(() => readAnnouncements());
+    const [closures, setClosures] = useState(() => readClosures());
+    const [stations, setStations] = useState(() => readLrtStations());
+    const [saving, setSaving] = useState(false);
     const [form, setForm] = useState<ScheduleForm>(emptyForm);
     const [editingId, setEditingId] = useState<string>();
     const [query, setQuery] = useState("");
@@ -75,7 +80,24 @@ export default function ScheduleManager() {
     const formScrollRef = useRef<HTMLDivElement>(null);
     const listScrollRef = useRef<HTMLDivElement>(null);
 
-    const announcements = readAnnouncements();
+    useEffect(() => {
+        let active = true;
+        void Promise.all([loadSchedule(), loadClosures(), loadAnnouncements(), loadLrtData()])
+            .then(([nextItems, nextClosures, nextAnnouncements, lrt]) => {
+                if (!active) return;
+                setItems(nextItems);
+                setClosures(nextClosures);
+                setAnnouncements(nextAnnouncements);
+                setStations(lrt.stations);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load construction schedules.");
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
+
     const generated = announcements.filter((item) => item.sourceClosureId);
     const generatedIds = new Set(generated.map((item) => item.id));
     const selectedAnnouncementIds = [
@@ -83,12 +105,12 @@ export default function ScheduleManager() {
         ...generated.filter((item) => form.closureIds.includes(item.sourceClosureId!)).map((item) => item.id),
     ];
     const options = {
-        stationIds: readLrtStations().map((station): RelationshipOption => ({
+        stationIds: stations.map((station): RelationshipOption => ({
             id: station.id,
             label: `${station.code} ${station.name}`,
             detail: station.area,
         })),
-        closureIds: readClosures().map((notice): RelationshipOption => ({
+        closureIds: closures.map((notice): RelationshipOption => ({
             id: notice.id,
             label: notice.title,
             detail: `${notice.kind === "closure" ? "Road closure" : "Access notice"} · ${notice.area} · ${notice.id}${notice.kind === "closure" && items.some((item) => item.id !== editingId && item.closureIds?.includes(notice.id)) ? " · Selecting this moves it from its current schedule" : ""}`,
@@ -160,7 +182,7 @@ export default function ScheduleManager() {
         });
     }
 
-    function submit(event: FormEvent) {
+    async function submit(event: FormEvent) {
         event.preventDefault();
         if (!form.title.trim() || !form.area.trim() || !form.startsAt || !form.endsAt) {
             toast.error("Add a title, area, and both dates.");
@@ -200,20 +222,25 @@ export default function ScheduleManager() {
             closureIds: [...new Set(form.closureIds)],
             announcementIds: [...new Set(selectedAnnouncementIds)],
         };
+        setSaving(true);
         try {
             if (editingId) {
-                updateScheduleItem(editingId, input, actor);
+                await updateScheduleItem(editingId, input, actor);
                 toast.success("Schedule updated.");
             } else {
-                createScheduleItem(input, actor);
+                await createScheduleItem(input, actor);
                 toast.success("Schedule added.");
             }
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Unable to save construction schedule.");
             return;
+        } finally {
+            setSaving(false);
         }
         resetForm();
         setItems(readSchedule());
+        setClosures(readClosures());
+        setAnnouncements(readAnnouncements());
     }
 
     return (
@@ -294,7 +321,9 @@ export default function ScheduleManager() {
                         </div>
                         <div className="flex shrink-0 gap-2 border-t bg-card p-6">
                             {editingId && <Button type="button" variant="outline" onClick={resetForm}>Cancel</Button>}
-                            <Button type="submit" className="flex-1">{editingId ? "Save changes" : "Add schedule"}</Button>
+                            <Button type="submit" className="flex-1" disabled={saving}>
+                                {saving ? "Saving…" : editingId ? "Save changes" : "Add schedule"}
+                            </Button>
                         </div>
                     </form>
                 </CardContent>

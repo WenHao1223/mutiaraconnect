@@ -18,13 +18,15 @@ export interface PremiseFormValues {
     businessType?: BusinessType;
     contactPhone?: string;
     documents?: string[];
+    /** Actual File objects to upload to Supabase Storage `business-documents`. */
+    files?: File[];
 }
 
 interface PremiseFormProps {
     title: string;
     description: string;
     submitLabel: string;
-    onSubmit: (values: PremiseFormValues) => void;
+    onSubmit: (values: PremiseFormValues) => void | Promise<void>;
     icon?: LucideIcon;
     withApplicationDetails?: boolean;
 }
@@ -48,7 +50,9 @@ export default function PremiseForm({
     const [businessType, setBusinessType] = useState<BusinessType>();
     const [typeError, setTypeError] = useState<string>();
     const [documents, setDocuments] = useState<string[]>([]);
+    const [files, setFiles] = useState<File[]>([]);
     const [documentsError, setDocumentsError] = useState<string>();
+    const [submitting, setSubmitting] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
     const {
         register,
@@ -80,15 +84,22 @@ export default function PremiseForm({
         return valid;
     }
 
-    function addDocuments(files: FileList | null) {
-        const names = Array.from(files ?? []).map((file) => file.name);
-        const next = [...documents, ...names.filter((name) => !documents.includes(name))];
-        if (next.length > MAX_DOCUMENTS) {
+    function addDocuments(fileList: FileList | null) {
+        const incoming = Array.from(fileList ?? []);
+        const nextFiles = [...files];
+        for (const file of incoming) {
+            if (!nextFiles.some((existing) => existing.name === file.name && existing.size === file.size)) {
+                nextFiles.push(file);
+            }
+        }
+        if (nextFiles.length > MAX_DOCUMENTS) {
             setDocumentsError(`Attach up to ${MAX_DOCUMENTS} documents.`);
         } else {
             setDocumentsError(undefined);
         }
-        setDocuments(next.slice(0, MAX_DOCUMENTS));
+        const capped = nextFiles.slice(0, MAX_DOCUMENTS);
+        setFiles(capped);
+        setDocuments(capped.map((file) => file.name));
         if (fileInput.current) fileInput.current.value = "";
     }
 
@@ -96,23 +107,29 @@ export default function PremiseForm({
         <Card>
             <form
                 noValidate
-                onSubmit={handleSubmit(({ businessName, registrationNumber, contactPhone }) => {
+                onSubmit={handleSubmit(async ({ businessName, registrationNumber, contactPhone }) => {
                     if (!checkOtherFields() || !location) return;
-
-                    onSubmit({
-                        businessName: businessName.trim(),
-                        registrationNumber: registrationNumber.trim(),
-                        location,
-                        ...(withApplicationDetails && {
-                            businessType,
-                            contactPhone: contactPhone.trim(),
-                            documents,
-                        }),
-                    });
-                    reset();
-                    setLocation(null);
-                    setBusinessType(undefined);
-                    setDocuments([]);
+                    setSubmitting(true);
+                    try {
+                        await onSubmit({
+                            businessName: businessName.trim(),
+                            registrationNumber: registrationNumber.trim(),
+                            location,
+                            ...(withApplicationDetails && {
+                                businessType,
+                                contactPhone: contactPhone.trim(),
+                                documents,
+                                files,
+                            }),
+                        });
+                        reset();
+                        setLocation(null);
+                        setBusinessType(undefined);
+                        setDocuments([]);
+                        setFiles([]);
+                    } finally {
+                        setSubmitting(false);
+                    }
                 }, checkOtherFields)}
             >
                 <CardHeader>
@@ -234,6 +251,7 @@ export default function PremiseForm({
                                                 aria-label={`Remove ${name}`}
                                                 onClick={() => {
                                                     setDocuments((current) => current.filter((item) => item !== name));
+                                                    setFiles((current) => current.filter((item) => item.name !== name));
                                                     setDocumentsError(undefined);
                                                 }}
                                             >
@@ -261,7 +279,9 @@ export default function PremiseForm({
                 </CardContent>
 
                 <CardFooter className="justify-end">
-                    <Button type="submit">{submitLabel}</Button>
+                    <Button type="submit" disabled={submitting}>
+                        {submitting ? "Submitting…" : submitLabel}
+                    </Button>
                 </CardFooter>
             </form>
         </Card>

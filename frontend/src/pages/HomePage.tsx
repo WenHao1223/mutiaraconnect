@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useConstructionData } from "@/hooks/use-construction-data";
 import { scheduleStatusLabels, scheduleStatusTone } from "@/lib/admin/schedule";
-import { readLrtStations } from "@/lib/lrt/stations";
+import { readLrtStations, useLrtData } from "@/lib/lrt/stations";
 import { lrtLinePaths } from "@/lib/maps/lrtOverlay";
 import { MAPS_API_KEY } from "@/lib/maps/mapConfig";
 import { closureColor, countdown, headline, timeStatus } from "@/lib/road/closureDisplay";
@@ -43,8 +43,9 @@ export default function HomePage() {
         };
     }, [data]);
     const [area, setArea] = useState<string>();
+    const { stations } = useLrtData();
     // The line only, no station pins: the diagram above already lists the stations.
-    const [lrtLines] = useState(lrtLinePaths);
+    const lrtLines = useMemo(() => (stations.length > 0 ? lrtLinePaths() : []), [stations]);
     const areas = areasAlongLine([...closures, ...works].map((item) => item.area));
     const navigate = useNavigate();
 

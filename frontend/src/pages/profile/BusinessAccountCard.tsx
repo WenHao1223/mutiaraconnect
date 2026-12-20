@@ -1,8 +1,9 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { findApplication, premisesFor } from "@/lib/business/business";
+import { findApplication, loadApplications, loadOwnPremises, premisesFor } from "@/lib/business/business";
 import { PATHS } from "@/routes";
 import type { AppUser } from "@/types/user";
 
@@ -13,12 +14,32 @@ const statusLabels = {
 } as const;
 
 export default function BusinessAccountCard({ user }: { user: AppUser }) {
+    const key = user.id ?? user.email ?? user.name;
+    const [application, setApplication] = useState(() => findApplication(key));
+    const [businesses, setBusinesses] = useState(() =>
+        user.role === "business_premise" ? premisesFor(key, user.businesses) : [],
+    );
+
+    useEffect(() => {
+        if (user.role === "admin" || user.role === "super_admin" || !user.id) return;
+        let active = true;
+        void Promise.all([
+            loadApplications(),
+            user.role === "business_premise" ? loadOwnPremises() : Promise.resolve([]),
+        ])
+            .then(([, ownPremises]) => {
+                if (!active) return;
+                setApplication(findApplication(user.id ?? user.email));
+                if (user.role === "business_premise") setBusinesses(ownPremises);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, [user.id, user.email, user.role]);
+
     // Admins don't apply for a business account.
     if (user.role === "admin" || user.role === "super_admin") return null;
-
-    const application = findApplication(user.email ?? user.ic ?? user.name);
-    const businesses =
-        user.role === "business_premise" ? premisesFor(user.email ?? user.ic ?? user.name, user.businesses) : [];
 
     const description =
         user.role === "business_premise"

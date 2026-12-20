@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
     ArrowRight,
@@ -16,12 +16,14 @@ import RecentTickets from "@/components/tickets/RecentTickets";
 import TicketForm, { type TicketFormValues } from "@/components/tickets/TicketForm";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/auth";
-import { readPremises, readRemovedPremiseIds } from "@/lib/business/business";
+import { loadOwnPremises, readPremises } from "@/lib/business/business";
 import { submitFeedback } from "@/lib/tickets/feedback";
 import {
     applyTicketChange,
     getResolvedTickets,
     getTicketsForUser,
+    loadResolvedTickets,
+    loadTickets,
     submitTicket,
 } from "@/lib/tickets/tickets";
 import { cn } from "@/lib/utils";
@@ -78,47 +80,77 @@ export default function PublicTicketsPage() {
     const { user } = useAuth();
 
     const [myTickets, setMyTickets] = useState<Ticket[]>(() => getTicketsForUser(user?.email));
+    const [resolved, setResolved] = useState<Ticket[]>(() => getResolvedTickets());
+    const [premises, setPremises] = useState(() =>
+        user && user.role === "business_premise" ? (user.businesses ?? readPremises(user.id)) : [],
+    );
     const [panel, setPanel] = useState<Panel>("tickets");
     // The ticket just sent, so its ID and next step stay on screen after the form closes.
     const [submitted, setSubmitted] = useState<Ticket>();
 
-    const removed = new Set(user ? readRemovedPremiseIds(user.email) : []);
-    const premises =
-        user && user.role === "business_premise"
-            ? [...(user.businesses ?? []), ...readPremises(user.email)].filter(
-                  (premise) => !removed.has(premise.id),
-              )
-            : [];
+    useEffect(() => {
+        let active = true;
+        void loadResolvedTickets()
+            .then((rows) => {
+                if (active) setResolved(rows);
+            })
+            .catch(() => {});
+        if (user?.id) {
+            void loadTickets()
+                .then(() => {
+                    if (active) setMyTickets(getTicketsForUser(user.email));
+                })
+                .catch(() => {});
+            if (user.role === "business_premise") {
+                void loadOwnPremises()
+                    .then((rows) => {
+                        if (active) setPremises(rows);
+                    })
+                    .catch(() => {});
+            }
+        }
+        return () => {
+            active = false;
+        };
+    }, [user?.id, user?.email, user?.role]);
 
-    const recent = myTickets.slice(0, RECENT_LIMIT);
-    const resolved = getResolvedTickets();
+    const recent = (user?.id ? myTickets : []).slice(0, RECENT_LIMIT);
+    const activePremises = user?.role === "business_premise" ? premises : [];
 
-    function openTicket(values: TicketFormValues) {
-        const ticket = submitTicket({
-            email: values.anonymous ? undefined : user?.email,
-            category: values.category,
-            description: values.description,
-            location: values.location.address,
-            latitude: values.location.latitude,
-            longitude: values.location.longitude,
-            premise: values.premise,
-            hasPhoto: values.hasPhoto,
-            photos: values.photos,
-        });
-        // Anonymous tickets carry no email, so they never show up in the account's list.
-        if (ticket.submittedByEmail) setMyTickets((current) => [ticket, ...current]);
-        setSubmitted(ticket);
-        setPanel("tickets");
+    async function openTicket(values: TicketFormValues) {
+        try {
+            const ticket = await submitTicket({
+                email: values.anonymous ? undefined : user?.email,
+                category: values.category,
+                description: values.description,
+                location: values.location.address,
+                latitude: values.location.latitude,
+                longitude: values.location.longitude,
+                premise: values.premise,
+                hasPhoto: values.hasPhoto,
+                photos: values.photos,
+            });
+            // Anonymous tickets carry no email, so they never show up in the account's list.
+            if (ticket.submittedByEmail) setMyTickets((current) => [ticket, ...current]);
+            setSubmitted(ticket);
+            setPanel("tickets");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not submit ticket.");
+        }
     }
 
-    function openFeedback(values: FeedbackFormValues) {
-        const feedback = submitFeedback({
-            email: values.anonymous ? undefined : user?.email,
-            category: values.category,
-            message: values.message,
-        });
-        setPanel("tickets");
-        toast.success(`Thanks — feedback ${feedback.id} received.`);
+    async function openFeedback(values: FeedbackFormValues) {
+        try {
+            const feedback = await submitFeedback({
+                email: values.anonymous ? undefined : user?.email,
+                category: values.category,
+                message: values.message,
+            });
+            setPanel("tickets");
+            toast.success(`Thanks — feedback ${feedback.id} received.`);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not submit feedback.");
+        }
     }
 
     return (
@@ -232,7 +264,7 @@ export default function PublicTicketsPage() {
                                     <h2 className="text-lg font-semibold">Send a ticket</h2>
                                     <div className="mt-4">
                                         <TicketForm
-                                            premises={premises}
+                                            premises={activePremises}
                                             showAnonymous={!!user}
                                             onSubmit={openTicket}
                                             onCancel={() => setPanel("tickets")}

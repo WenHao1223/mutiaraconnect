@@ -1,10 +1,6 @@
+import { mapFeedback, type DbFeedbackRow } from "@/lib/mappers";
+import { assertNoError, supabase } from "@/lib/supabase";
 import type { Feedback, FeedbackCategory } from "@/types/feedback";
-
-/**
- * General feedback submitted through the app (frontend only, no backend). Kept in
- * localStorage. Replace with Supabase later.
- */
-const FEEDBACK_KEY = "mutiaraconnect.feedback";
 
 export const feedbackLabels: Record<FeedbackCategory, string> = {
     compliment: "Compliment",
@@ -12,21 +8,21 @@ export const feedbackLabels: Record<FeedbackCategory, string> = {
     suggestion: "Suggestion",
 };
 
-export function readFeedback(): Feedback[] {
-    try {
-        const raw = localStorage.getItem(FEEDBACK_KEY);
-        return raw ? (JSON.parse(raw) as Feedback[]) : [];
-    } catch {
-        return [];
-    }
+let feedbackCache: Feedback[] = [];
+
+/** Load all feedback entries (admins only under RLS). */
+export async function loadFeedback(): Promise<Feedback[]> {
+    const { data, error } = await supabase
+        .from("feedback")
+        .select("feedback_id, category, message, submitted_by, submitted_at")
+        .order("submitted_at", { ascending: false });
+    assertNoError(error, "Could not load feedback.");
+    feedbackCache = ((data ?? []) as DbFeedbackRow[]).map(mapFeedback);
+    return feedbackCache;
 }
 
-function writeFeedback(list: Feedback[]) {
-    try {
-        localStorage.setItem(FEEDBACK_KEY, JSON.stringify(list));
-    } catch {
-        /* storage unavailable: the feedback just won't survive a refresh */
-    }
+export function readFeedback(): Feedback[] {
+    return feedbackCache;
 }
 
 export interface NewFeedbackInput {
@@ -35,16 +31,18 @@ export interface NewFeedbackInput {
     message: string;
 }
 
-/** Stores a piece of feedback, tied to the account when signed in. */
-export function submitFeedback(input: NewFeedbackInput): Feedback {
-    const list = readFeedback();
-    const feedback: Feedback = {
-        id: `FBK-${1001 + list.length}`,
+/** Submit general feedback via FN_SUBMIT_FEEDBACK (works for guests and signed-in users). */
+export async function submitFeedback(input: NewFeedbackInput): Promise<Feedback> {
+    const { data: id, error } = await supabase.rpc("fn_submit_feedback", {
+        p_category: input.category,
+        p_message: input.message.trim(),
+    });
+    assertNoError(error, "Could not submit feedback.");
+    return {
+        id: id as string,
         category: input.category,
-        message: input.message,
+        message: input.message.trim(),
         submittedByEmail: input.email,
         submittedAt: new Date().toISOString(),
     };
-    writeFeedback([...list, feedback]);
-    return feedback;
 }

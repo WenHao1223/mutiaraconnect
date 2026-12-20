@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useConstructionData } from "@/hooks/use-construction-data";
 import { announcementUrl } from "@/lib/announcementLinks";
-import { readAllPremises } from "@/lib/admin/users";
+import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { worksNear } from "@/lib/business/business";
-import { LRT_LINES, readLrtStations } from "@/lib/lrt/stations";
+import { LRT_LINES, useLrtData } from "@/lib/lrt/stations";
 import { AFFECTED_RADIUS_KM, distanceInKm } from "@/lib/maps/geo";
 import { lrtLinePaths, STATION_STATUS } from "@/lib/maps/lrtOverlay";
 import { MAPS_API_KEY } from "@/lib/maps/mapConfig";
@@ -61,11 +61,24 @@ function CommunityMapPage() {
             (closure) => closure.kind === "closure" && timeStatus(closure).state !== "ended",
         ), [data]);
     const notices = data.closures.filter((notice) => notice.kind === "access" && timeStatus(notice).state !== "ended");
-    const [shops] = useState(readAllPremises);
+    const [shops, setShops] = useState(readAllPremises);
     // The LRT layer: what the closures are for. On by default; the map key can hide it.
-    const [{ stations, lrtLines }] = useState(() => ({ stations: readLrtStations(), lrtLines: lrtLinePaths() }));
+    const { stations } = useLrtData();
+    const lrtLines = useMemo(() => (stations.length > 0 ? lrtLinePaths() : []), [stations]);
     const [showLrt, setShowLrt] = useState(true);
     const [selectedStationId, setSelectedStationId] = useState<string>();
+
+    useEffect(() => {
+        let active = true;
+        void loadAllPremises()
+            .then((rows) => {
+                if (active) setShops(rows);
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+        };
+    }, []);
 
     // Road closures within range of each shop, nearest first.
     const nearbyByShop = useMemo(() => {
@@ -100,7 +113,10 @@ function CommunityMapPage() {
     });
     const [selectedClosureId, setSelectedClosureId] = useState(linkedClosure?.id);
     const selectedClosureState = selectedClosureId ? data.closureStates[selectedClosureId] : undefined;
-    const visibleClosureTab = selectedClosureState && selectedClosureState !== "ended" ? selectedClosureState : closureTab;
+    const visibleClosureTab: ClosureTab =
+        selectedClosureState === "now" || selectedClosureState === "later" || selectedClosureState === "upcoming"
+            ? selectedClosureState
+            : closureTab;
     const [selectedShopId, setSelectedShopId] = useState(linkedShop?.id);
     const [query, setQuery] = useState("");
     const [focus, setFocus] = useState<MapFocus>(() =>

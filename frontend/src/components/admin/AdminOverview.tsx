@@ -1,24 +1,33 @@
+import { useEffect, useState } from "react";
 import { AlertTriangle, BellRing, CheckCircle2, FolderOpen, Users } from "lucide-react";
 import ReportsCharts from "@/components/admin/ReportsCharts";
 import SummaryCard from "@/components/admin/SummaryCard";
-import { readAnnouncements } from "@/lib/admin/announcements";
-import { readClosures } from "@/lib/admin/closures";
-import { readUsers } from "@/lib/admin/users";
+import { refreshConstructionData, useConstructionData } from "@/hooks/use-construction-data";
+import { loadUsers } from "@/lib/admin/users";
 import { timeStatus } from "@/lib/road/closureDisplay";
-import { getAllTickets, isOpen } from "@/lib/tickets/tickets";
+import { isOpen, loadTickets } from "@/lib/tickets/tickets";
+import type { Ticket } from "@/types/ticket";
 
 /** Admin home: the at-a-glance numbers and the management charts. */
 export default function AdminOverview() {
-    const tickets = getAllTickets();
+    const { closures, announcements } = useConstructionData();
+    const [tickets, setTickets] = useState<Ticket[]>([]);
+    const [userCount, setUserCount] = useState(0);
+
+    useEffect(() => {
+        void refreshConstructionData();
+        void loadTickets().then(setTickets).catch(() => {});
+        void loadUsers().then((list) => setUserCount(list.length)).catch(() => {});
+    }, []);
+
     const open = tickets.filter(isOpen).length;
     const resolved = tickets.length - open;
     // Closures in progress (closed now, or closing later today), by the same date rule as the public map.
-    const activeClosures = readClosures().filter((closure) => {
+    const activeClosures = closures.filter((closure) => {
         const { state } = timeStatus(closure);
         return closure.kind === "closure" && (state === "now" || state === "later");
     }).length;
-    const announcements = readAnnouncements().length;
-    const users = readUsers().length;
+    const announcementCount = announcements.length;
 
     return (
         <div className="space-y-6">
@@ -47,14 +56,14 @@ export default function AdminOverview() {
                 />
                 <SummaryCard
                     label="Announcements"
-                    value={announcements}
+                    value={announcementCount}
                     icon={BellRing}
                     tone="bg-info/10 text-info"
                     hint="Published"
                 />
                 <SummaryCard
                     label="Registered users"
-                    value={users}
+                    value={userCount}
                     icon={Users}
                     tone="bg-primary/10 text-primary"
                     hint="All roles"

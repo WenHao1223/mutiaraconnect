@@ -1,24 +1,26 @@
-import { newId, readJson, writeJson } from "@/lib/admin/store";
-import type { AuditAction, AuditLogEntry } from "@/types/audit";
+import { mapAuditLog, type DbAuditLogRow } from "@/lib/mappers";
+import { assertNoError, supabase } from "@/lib/supabase";
+import type { AuditLogEntry } from "@/types/audit";
 
 /**
- * MOCK AUDIT LOG (frontend only, no backend). Records who did what and when so the
- * super admin page has something real to show. Replace with Supabase later.
+ * Read-only audit log backed by AUDIT_LOGS (admins only under RLS).
+ * Entries are appended exclusively by database triggers and SECURITY DEFINER RPCs.
  */
-const AUDIT_KEY = "mutiaraconnect.audit-log";
 const MAX_ENTRIES = 500;
+let auditCache: AuditLogEntry[] = [];
 
-/** Newest first. */
-export function readAuditLog(): AuditLogEntry[] {
-    return readJson<AuditLogEntry[]>(AUDIT_KEY, []).sort((a, b) => b.at.localeCompare(a.at));
+export async function loadAuditLog(): Promise<AuditLogEntry[]> {
+    const { data, error } = await supabase
+        .from("audit_logs")
+        .select("audit_id, at, actor_id, actor_label, action, detail")
+        .order("at", { ascending: false })
+        .limit(MAX_ENTRIES);
+    assertNoError(error, "Could not load audit log.");
+    auditCache = ((data ?? []) as DbAuditLogRow[]).map(mapAuditLog);
+    return auditCache;
 }
 
-export function recordAudit(entry: { actor: string; action: AuditAction; detail: string }): void {
-    const all = readJson<AuditLogEntry[]>(AUDIT_KEY, []);
-    const next: AuditLogEntry = {
-        id: newId("LOG"),
-        at: new Date().toISOString(),
-        ...entry,
-    };
-    writeJson(AUDIT_KEY, [next, ...all].slice(0, MAX_ENTRIES));
+/** Newest first (cached). */
+export function readAuditLog(): AuditLogEntry[] {
+    return auditCache;
 }

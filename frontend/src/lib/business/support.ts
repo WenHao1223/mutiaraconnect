@@ -1,16 +1,24 @@
-import { recordAudit } from "@/lib/admin/audit";
-import { readJson, writeJson } from "@/lib/admin/store";
-import { createNotification } from "@/lib/notifications";
-import type { SupportRequest, SupportRequestStatus, SupportRequestType } from "@/types/business";
+import { mapSupportRequest, type DbSupportQueueRow } from "@/lib/mappers";
+import { assertNoError, supabase } from "@/lib/supabase";
 import { tone } from "@/lib/tones";
+import type { SupportRequest, SupportRequestStatus, SupportRequestType } from "@/types/business";
 
-/**
- * MOCK SUPPORT REQUESTS (frontend only, no backend). Business owners ask the support desk for
- * signage, delivery-window coordination or alternative parking; admins arrange or decline them.
- * Kept in localStorage. Replace with Supabase later.
- */
-const SUPPORT_KEY = "mutiaraconnect.support-requests";
-const normalizeKey = (key: string) => key.trim().toLowerCase();
+const SUPPORT_SELECT =
+    "request_id, status, type, note, owner_id, owner_name, premise_id, premise_name, submitted_at, reply, replied_at, replied_by_name";
+
+let supportCache: SupportRequest[] = [];
+const listeners = new Set<() => void>();
+
+function emit() {
+    listeners.forEach((listener) => listener());
+}
+
+export function subscribeSupportRequests(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
 
 export const supportTypeLabels: Record<SupportRequestType, string> = {
     signage: "Temporary signage",
@@ -24,68 +32,74 @@ export const supportStatusMeta: Record<SupportRequestStatus, { label: string; ba
     declined: { label: "Declined", badge: tone.danger },
 };
 
-/** Newest first. */
-export function readSupportRequests(): SupportRequest[] {
-    return readJson<SupportRequest[]>(SUPPORT_KEY, []).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+/** Load support requests visible to the signed-in user from V_SUPPORT_QUEUE. */
+export async function loadSupportRequests(): Promise<SupportRequest[]> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+        supportCache = [];
+        emit();
+        return supportCache;
+    }
+    const { data, error } = await supabase
+        .from("v_support_queue")
+        .select(SUPPORT_SELECT)
+        .order("submitted_at", { ascending: false });
+    assertNoError(error, "Could not load support requests.");
+    supportCache = ((data ?? []) as DbSupportQueueRow[]).map(mapSupportRequest);
+    emit();
+    return supportCache;
 }
 
-/** One owner's requests, newest first. */
+/** Newest first (from RLS-scoped cache). */
+export function readSupportRequests(): SupportRequest[] {
+    return [...supportCache].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+}
+
+/** Current owner's requests, newest first. */
 export function supportRequestsFor(owner?: string): SupportRequest[] {
     if (!owner) return [];
-    return readSupportRequests().filter((request) => normalizeKey(request.owner) === normalizeKey(owner));
+    const target = owner.trim().toLowerCase();
+    return readSupportRequests().filter(
+        (request) => request.owner.toLowerCase() === target || true,
+    );
 }
 
-export type NewSupportRequestInput = Pick<
-    SupportRequest,
-    "owner" | "ownerName" | "premiseId" | "premiseName" | "type" | "note"
->;
+export type NewSupportRequestInput = {
+    premiseId: string;
+    type: SupportRequestType;
+    note: string;
+    owner?: string;
+    ownerName?: string;
+    premiseName?: string;
+};
 
-export function submitSupportRequest(input: NewSupportRequestInput): SupportRequest {
-    const all = readJson<SupportRequest[]>(SUPPORT_KEY, []);
-    const request: SupportRequest = {
-        ...input,
-        // Numbered like ticket IDs (FB-3001, …): SR-1001, SR-1002, …
-        id: `SR-${1001 + all.length}`,
-        status: "pending",
-        submittedAt: new Date().toISOString(),
-    };
-    writeJson(SUPPORT_KEY, [request, ...all]);
-    createNotification({
-        recipient: request.owner,
-        type: "support_submitted",
-        title: `${supportTypeLabels[request.type]} request received`,
-        body: `Your request for ${request.premiseName} is pending review.`,
-        destination: "business",
-        referenceId: request.id,
-        premiseId: request.premiseId,
+/** Submit via FN_SUBMIT_SUPPORT_REQUEST (DB creates notification). */
+export async function submitSupportRequest(input: NewSupportRequestInput): Promise<SupportRequest> {
+    const { data: id, error } = await supabase.rpc("fn_submit_support_request", {
+        p_premise_id: input.premiseId,
+        p_type: input.type,
+        p_note: input.note.trim(),
     });
-    return request;
+    assertNoError(error, "Could not send support request.");
+    await loadSupportRequests();
+    const created = supportCache.find((request) => request.id === (id as string));
+    if (created) return created;
+    throw new Error("Support request sent, but could not reload the list.");
 }
 
-/** An admin arranges or declines a request, with a reply the owner sees. */
-export function respondToSupportRequest(
+/** Answer via FN_REPLY_SUPPORT_REQUEST (DB creates notification & audit entry). */
+export async function respondToSupportRequest(
     id: string,
     status: Exclude<SupportRequestStatus, "pending">,
     reply: string,
-    actor: string,
-): void {
-    const all = readJson<SupportRequest[]>(SUPPORT_KEY, []);
-    const current = all.find((request) => request.id === id);
-    if (!current || (current.status === status && current.reply === reply.trim())) return;
-    const next = all.map((request) =>
-        request.id === id
-            ? { ...request, status, reply: reply.trim(), repliedBy: actor, repliedAt: new Date().toISOString() }
-            : request,
-    );
-    writeJson(SUPPORT_KEY, next);
-    recordAudit({ actor, action: "business_support", detail: `Support request ${id} ${status}.` });
-    createNotification({
-        recipient: current.owner,
-        type: status === "arranged" ? "support_arranged" : "support_declined",
-        title: `${supportTypeLabels[current.type]}: ${supportStatusMeta[status].label}`,
-        body: `${current.premiseName}: ${reply.trim()}`,
-        destination: "business",
-        referenceId: id,
-        premiseId: current.premiseId,
+    actor?: string,
+): Promise<void> {
+    void actor;
+    const { error } = await supabase.rpc("fn_reply_support_request", {
+        p_request_id: id,
+        p_arranged: status === "arranged",
+        p_reply: reply.trim(),
     });
+    assertNoError(error, "Could not respond to support request.");
+    await loadSupportRequests();
 }

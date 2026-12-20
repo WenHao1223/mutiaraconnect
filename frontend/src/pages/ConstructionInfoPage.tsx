@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, MapPin, Navigation, Search } from "lucide-react";
 import MapsLink from "@/components/custom/MapsLink";
@@ -12,14 +12,14 @@ import ClosureNotice from "@/components/construction/ClosureNotice";
 import { useConstructionData } from "@/hooks/use-construction-data";
 import { announcementUrl } from "@/lib/announcementLinks";
 import { stationRelations } from "@/lib/constructionRelations";
-import { readLrtStations } from "@/lib/lrt/stations";
+import { useLrtData } from "@/lib/lrt/stations";
 import { PATHS } from "@/routes";
 import type { LrtLineSegment, LrtStation, StationConstructionStatus } from "@/types/lrt";
 
 const PAGE_SIZE = 4;
 
 export default function ConstructionInfoPage() {
-    const stations = useMemo(() => readLrtStations(), []);
+    const { stations } = useLrtData();
     const [searchParams, setSearchParams] = useSearchParams();
     const [query, setQuery] = useState("");
     const [status, setStatus] = useState<StationConstructionStatus | "all">("all");

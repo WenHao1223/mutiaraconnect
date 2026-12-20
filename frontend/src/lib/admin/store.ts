@@ -1,6 +1,7 @@
 /**
- * Tiny localStorage helpers shared by the admin modules (frontend only, no backend).
- * Replace these with Supabase calls later; they all live behind the admin lib functions.
+ * Minimal browser localStorage helpers reserved strictly for non-backend device state:
+ *   - Theme preference (`mutiaraconnect.theme`)
+ *   - Guest announcement read marks (`mutiaraconnect.announcements.read`)
  */
 export function readJson<T>(key: string, fallback: T): T {
     try {
@@ -17,9 +18,4 @@ export function writeJson(key: string, value: unknown): void {
     } catch {
         /* storage unavailable: the change just won't survive a refresh */
     }
-}
-
-/** Unique-enough id for mock records, e.g. newId("RC") -> "RC-1042-x7k1". */
-export function newId(prefix: string): string {
-    return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }

@@ -16,9 +16,16 @@ interface RequireRoleProps {
  * allowed is redirected to the dashboard their own role owns.
  */
 export default function RequireRole({ allow, children }: RequireRoleProps) {
-    const { user } = useAuth();
+    const { user, loading } = useAuth();
     const location = useLocation();
 
+    if (loading) {
+        return (
+            <div className="flex flex-1 items-center justify-center py-16 text-sm text-muted-foreground">
+                Loading account…
+            </div>
+        );
+    }
     if (!user) return <Navigate to={PATHS.login} state={{ from: location.pathname }} replace />;
     if (!allow.includes(user.role)) return <Navigate to={dashboardPathFor(user.role)} replace />;
 

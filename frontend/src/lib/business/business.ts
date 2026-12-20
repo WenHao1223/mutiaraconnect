@@ -1,20 +1,37 @@
 import { activeClosures } from "@/lib/admin/closures";
 import { readSchedule } from "@/lib/admin/schedule";
-import { newId } from "@/lib/admin/store";
-import { createNotification } from "@/lib/notifications";
+import {
+    mapBusinessApplication,
+    mapPremise,
+    type DbApplicationDocument,
+    type DbApplicationQueueRow,
+    type DbPremiseRow,
+    type ExtendedBusinessApplication,
+} from "@/lib/mappers";
+import { assertNoError, createSignedUrls, sanitizeStorageFileName, supabase } from "@/lib/supabase";
+import { tone } from "@/lib/tones";
 import type { ApplicationStatus, BusinessApplication, BusinessType } from "@/types/business";
 import type { ClosureKind, RoadClosure } from "@/types/road-closure";
 import type { ConstructionSchedule } from "@/types/schedule";
 import type { BusinessProfile } from "@/types/user";
-import { tone } from "@/lib/tones";
 
-/**
- * MOCK BUSINESS APPLICATIONS (frontend only, no backend).
- * A resident can apply to upgrade to a business premise account; an admin then approves
- * or rejects it. Kept in localStorage, one per applicant. Replace with Supabase later.
- */
-const APPLICATIONS_KEY = "mutiaraconnect.business-applications";
-const normalizeKey = (key: string) => key.trim().toLowerCase();
+const APPLICATION_SELECT =
+    "application_id, kind, status, applicant_id, applicant_name, applicant_email, business_name, reg_no, business_type, contact_phone, premise_address, latitude, longitude, submitted_at, rejection_reason, reviewed_by_name, reviewed_at, documents";
+
+let applicationsCache: ExtendedBusinessApplication[] = [];
+let ownPremisesCache: BusinessProfile[] = [];
+const listeners = new Set<() => void>();
+
+function emit() {
+    listeners.forEach((listener) => listener());
+}
+
+export function subscribeBusinessData(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
 
 export const businessTypeLabels: Record<BusinessType, string> = {
     food_beverage: "Food & beverage",
@@ -31,206 +48,217 @@ export const applicationStatusMeta: Record<ApplicationStatus, { label: string; b
     rejected: { label: "Rejected", badge: tone.danger },
 };
 
-function readStorage<T>(key: string, fallback: T): T {
-    try {
-        const raw = localStorage.getItem(key);
-        return raw ? (JSON.parse(raw) as T) : fallback;
-    } catch {
-        return fallback;
+/** Load applications visible to the signed-in user from V_APPLICATION_QUEUE (own or admin queue). */
+export async function loadApplications(): Promise<ExtendedBusinessApplication[]> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+        applicationsCache = [];
+        emit();
+        return applicationsCache;
     }
+    const { data, error } = await supabase
+        .from("v_application_queue")
+        .select(APPLICATION_SELECT)
+        .order("submitted_at", { ascending: false });
+    assertNoError(error, "Could not load business applications.");
+    applicationsCache = ((data ?? []) as DbApplicationQueueRow[]).map(mapBusinessApplication);
+    emit();
+    return applicationsCache;
 }
 
-export const readApplications = () => readStorage<BusinessApplication[]>(APPLICATIONS_KEY, []);
+/** Load active premises owned by the current signed-in user. */
+export async function loadOwnPremises(): Promise<BusinessProfile[]> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData.session?.user?.id;
+    if (!userId) {
+        ownPremisesCache = [];
+        emit();
+        return ownPremisesCache;
+    }
+    const { data, error } = await supabase
+        .from("business_premises")
+        .select("premise_id, owner_id, name, reg_no, business_type, address, latitude, longitude, is_active, created_at")
+        .eq("owner_id", userId)
+        .eq("is_active", true)
+        .order("created_at", { ascending: true });
+    assertNoError(error, "Could not load your business premises.");
+    ownPremisesCache = ((data ?? []) as DbPremiseRow[]).map(mapPremise);
+    emit();
+    return ownPremisesCache;
+}
 
-/** True for a resident's business-account application (older ones have no kind). */
+export const readApplications = (): ExtendedBusinessApplication[] => applicationsCache;
+
 export const isAccountApplication = (application: BusinessApplication) => application.kind !== "premise";
 
-/** A resident's business-account application, if they've made one. */
-export function findApplication(applicant?: string): BusinessApplication | undefined {
+/** Latest business-account application for the given applicant (email or UUID). */
+export function findApplication(applicant?: string): ExtendedBusinessApplication | undefined {
     if (!applicant) return undefined;
-    const target = normalizeKey(applicant);
-    return readApplications().find(
-        (application) => isAccountApplication(application) && normalizeKey(application.applicant) === target,
+    const target = applicant.trim().toLowerCase();
+    return applicationsCache.find(
+        (application) =>
+            isAccountApplication(application) &&
+            (application.applicantId.toLowerCase() === target ||
+                application.applicant.toLowerCase() === target ||
+                application.email?.toLowerCase() === target),
     );
 }
 
 /** A business account's requests to add another premise, newest first. */
-export function premiseRequestsFor(owner?: string): BusinessApplication[] {
+export function premiseRequestsFor(owner?: string): ExtendedBusinessApplication[] {
     if (!owner) return [];
-    const target = normalizeKey(owner);
-    return readApplications()
-        .filter((application) => !isAccountApplication(application) && normalizeKey(application.applicant) === target)
-        .reverse();
+    const target = owner.trim().toLowerCase();
+    return applicationsCache.filter(
+        (application) =>
+            !isAccountApplication(application) &&
+            (application.applicantId.toLowerCase() === target ||
+                application.applicant.toLowerCase() === target ||
+                application.email?.toLowerCase() === target),
+    );
 }
 
-/**
- * The approved application a premise came from (same owner, name and pin), which holds details the
- * premise itself doesn't store, like its business type and contact number. Seeded premises have none.
- */
 export function applicationForPremise(
     owner: string,
     premise: Pick<BusinessProfile, "name" | "latitude" | "longitude">,
-): BusinessApplication | undefined {
-    const target = normalizeKey(owner);
-    return readApplications().find(
+): ExtendedBusinessApplication | undefined {
+    const target = owner.trim().toLowerCase();
+    return applicationsCache.find(
         (application) =>
             application.status === "approved" &&
-            normalizeKey(application.applicant) === target &&
+            (application.applicantId.toLowerCase() === target ||
+                application.applicant.toLowerCase() === target ||
+                application.email?.toLowerCase() === target) &&
             application.businessName === premise.name &&
-            application.latitude === premise.latitude &&
-            application.longitude === premise.longitude,
+            Math.abs(application.latitude - premise.latitude) < 0.0005 &&
+            Math.abs(application.longitude - premise.longitude) < 0.0005,
     );
 }
 
-export type NewApplicationInput = Omit<
-    BusinessApplication,
-    "id" | "status" | "submittedAt" | "rejectionReason" | "reviewedBy" | "reviewedAt"
->;
-
-/**
- * Files a new application. A new account application replaces the applicant's earlier (e.g. rejected)
- * one; premise requests are kept side by side, one per shop.
- */
-export function submitApplication(input: NewApplicationInput): BusinessApplication {
-    const application: BusinessApplication = {
-        ...input,
-        id: newId("BA"),
-        status: "pending",
-        submittedAt: new Date().toISOString(),
-    };
-    const rest = readApplications().filter(
-        (a) =>
-            !isAccountApplication(application) ||
-            !isAccountApplication(a) ||
-            normalizeKey(a.applicant) !== normalizeKey(application.applicant),
-    );
-    try {
-        localStorage.setItem(APPLICATIONS_KEY, JSON.stringify([...rest, application]));
-    } catch {
-        /* storage unavailable: the application just won't survive a refresh */
+/** Upload supporting files to private `business-documents/<userId>/<file>`. */
+export async function uploadApplicationDocuments(files: File[]): Promise<DbApplicationDocument[]> {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData.session?.user?.id;
+    if (!userId) throw new Error("Sign in to upload supporting documents.");
+    if (files.length < 1 || files.length > 5) {
+        throw new Error("Attach between 1 and 5 supporting documents.");
     }
-    createNotification({
-        recipient: application.email ?? application.applicant,
-        type: "application_submitted",
-        title: "Business account application received",
-        body: `Your application for ${application.businessName} is pending review.`,
-        destination: "application",
-        referenceId: application.id,
-    });
-    return application;
+
+    const uploaded: DbApplicationDocument[] = [];
+    try {
+        for (const file of files) {
+            const safeName = sanitizeStorageFileName(file.name);
+            const path = `${userId}/${safeName}`;
+            const { error } = await supabase.storage
+                .from("business-documents")
+                .upload(path, file, {
+                    contentType: file.type || "application/octet-stream",
+                    upsert: false,
+                });
+            assertNoError(error, `Could not upload ${file.name}.`);
+            uploaded.push({ name: file.name, path });
+        }
+    } catch (err) {
+        // Clean up any files already uploaded during this failed batch.
+        if (uploaded.length > 0) {
+            await supabase.storage
+                .from("business-documents")
+                .remove(uploaded.map((item) => item.path));
+        }
+        throw err;
+    }
+    return uploaded;
 }
 
-/** Records an admin's decision. Use approveApplication / rejectApplication in review.ts. */
-export function saveDecision(
-    id: string,
-    decision: Pick<BusinessApplication, "status" | "rejectionReason" | "reviewedBy">,
-): BusinessApplication | undefined {
-    let updated: BusinessApplication | undefined;
-    const next = readApplications().map((application) => {
-        if (application.id !== id) return application;
-        updated = { ...application, ...decision, reviewedAt: new Date().toISOString() };
-        return updated;
-    });
-    try {
-        localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(next));
-    } catch {
-        /* storage unavailable: the decision just won't survive a refresh */
-    }
-    return updated;
+/** Create short-lived signed URLs for private application documents. */
+export async function getApplicationDocumentUrls(paths: string[]): Promise<Record<string, string>> {
+    return createSignedUrls("business-documents", paths);
 }
 
-const PREMISES_KEY = "mutiaraconnect.business-premises";
+export type NewApplicationInput = {
+    kind?: "account" | "premise";
+    businessName: string;
+    registrationNumber: string;
+    businessType: BusinessType;
+    contactPhone: string;
+    premiseAddress: string;
+    latitude: number;
+    longitude: number;
+    /** Uploaded supporting files (required by FN_SUBMIT_BUSINESS_APPLICATION). */
+    files?: File[];
+    /** Already-uploaded document references ({ name, path }). */
+    documentItems?: DbApplicationDocument[];
+};
 
-/** Extra premises owners added, keyed by owner (email/IC/name). */
-type PremiseStore = Record<string, BusinessProfile[]>;
+/** Submit an application via FN_SUBMIT_BUSINESS_APPLICATION (DB writes notification). */
+export async function submitApplication(input: NewApplicationInput): Promise<ExtendedBusinessApplication> {
+    let docs = input.documentItems ?? [];
+    if (input.files && input.files.length > 0) {
+        docs = await uploadApplicationDocuments(input.files);
+    }
+    if (docs.length < 1 || docs.length > 5) {
+        throw new Error("Attach between 1 and 5 supporting documents (PDF, JPEG, or PNG).");
+    }
 
-const readPremiseStore = () => readStorage<PremiseStore>(PREMISES_KEY, {});
+    const kind = input.kind ?? "account";
+    const { data: appId, error } = await supabase.rpc("fn_submit_business_application", {
+        p_kind: kind,
+        p_business_name: input.businessName.trim(),
+        p_reg_no: input.registrationNumber.trim(),
+        p_business_type: input.businessType,
+        p_contact_phone: input.contactPhone.trim(),
+        p_address: input.premiseAddress.trim(),
+        p_latitude: input.latitude,
+        p_longitude: input.longitude,
+        p_documents: docs,
+    });
+    if (error) {
+        // Clean up newly uploaded files if the RPC rejects the submission.
+        if (input.files && input.files.length > 0 && docs.length > 0) {
+            await supabase.storage
+                .from("business-documents")
+                .remove(docs.map((item) => item.path));
+        }
+        assertNoError(error, "Could not submit business application.");
+    }
 
-/** Premises an owner added on top of the account's seeded premises. */
+    await loadApplications();
+    const created = applicationsCache.find((item) => item.id === (appId as string));
+    if (created) return created;
+    throw new Error("Application submitted, but could not reload its details. Refresh the page.");
+}
+
+/** Cached premises for the signed-in owner. */
 export function readPremises(owner?: string): BusinessProfile[] {
-    if (!owner) return [];
-    return readPremiseStore()[normalizeKey(owner)] ?? [];
+    void owner;
+    return ownPremisesCache;
 }
 
-export function addPremise(owner: string, input: Omit<BusinessProfile, "id">): BusinessProfile {
-    const premise: BusinessProfile = { ...input, id: newId("BP") };
-    const store = readPremiseStore();
-    const key = normalizeKey(owner);
-    store[key] = [...(store[key] ?? []), premise];
-    try {
-        localStorage.setItem(PREMISES_KEY, JSON.stringify(store));
-    } catch {
-        /* storage unavailable: the premise just won't survive a refresh */
-    }
-    createNotification({
-        recipient: owner,
-        type: "premise_added",
-        title: "Business premise registered",
-        body: `${premise.name} has been added to your account.`,
-        destination: "business",
-        referenceId: premise.id,
-        premiseId: premise.id,
-    });
-    return premise;
-}
-
-const REMOVED_PREMISES_KEY = "mutiaraconnect.business-removed-premises";
-
-const readRemovedStore = () => readStorage<Record<string, string[]>>(REMOVED_PREMISES_KEY, {});
-
-/** Ids of premises the owner removed (seeded or added), so they stay gone after a refresh. */
+/** Returns empty array — removed premises are filtered server-side by IS_ACTIVE = TRUE. */
 export function readRemovedPremiseIds(owner?: string): string[] {
-    if (!owner) return [];
-    return readRemovedStore()[normalizeKey(owner)] ?? [];
+    void owner;
+    return [];
 }
 
-export function removePremise(owner: string, id: string): void {
-    const key = normalizeKey(owner);
-
-    const removed = readRemovedStore();
-    if (!removed[key]?.includes(id)) {
-        removed[key] = [...(removed[key] ?? []), id];
-        try {
-            localStorage.setItem(REMOVED_PREMISES_KEY, JSON.stringify(removed));
-        } catch {
-            /* storage unavailable: the removal just won't survive a refresh */
-        }
-    }
-
-    // Drop it from the added-premises list too, when present.
-    const premises = readPremiseStore();
-    if (premises[key]?.some((premise) => premise.id === id)) {
-        premises[key] = premises[key].filter((premise) => premise.id !== id);
-        try {
-            localStorage.setItem(PREMISES_KEY, JSON.stringify(premises));
-        } catch {
-            /* storage unavailable: the removal just won't survive a refresh */
-        }
-    }
+/** Soft-remove an owned premise via FN_REMOVE_PREMISE. */
+export async function removePremise(_owner: string, id: string): Promise<void> {
+    const { error } = await supabase.rpc("fn_remove_premise", { p_premise_id: id });
+    assertNoError(error, "Could not remove business premise.");
+    await loadOwnPremises();
 }
 
-/**
- * An owner's current premises: the account's seeded ones plus any added in this browser
- * (including the one from an approved application), minus any the owner removed.
- */
-export function premisesFor(owner: string | undefined, seeded: BusinessProfile[] = []): BusinessProfile[] {
-    const removed = new Set(readRemovedPremiseIds(owner));
-    return [...seeded, ...readPremises(owner)].filter((premise) => !removed.has(premise.id));
+/** Owner's current active premises (from auth profile or cached own premises query). */
+export function premisesFor(_owner: string | undefined, seeded: BusinessProfile[] = []): BusinessProfile[] {
+    if (ownPremisesCache.length > 0) return ownPremisesCache;
+    return seeded;
 }
 
-/**
- * Closures and access notices businesses should still see: not ended (activeClosures) and not
- * past their "until" date. Access notices are never marked ended, so the date is what retires them.
- */
+/** Closures and access notices businesses should still see: not ended and not past endAt. */
 export function currentNotices(): RoadClosure[] {
     const now = Date.now();
     return activeClosures().filter((closure) => new Date(closure.endAt).getTime() >= now);
 }
 
-/**
- * Construction works near a premise that aren't finished yet. Schedule items have an area name
- * but no pin, so they match when the premise's address mentions that area (e.g. "Jelutong").
- */
+/** Construction works near a premise that aren't finished yet (matches area name). */
 export function worksNear(premise: BusinessProfile): ConstructionSchedule[] {
     const now = Date.now();
     const address = premise.address.toLowerCase();

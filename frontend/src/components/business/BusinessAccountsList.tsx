@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ExternalLink, Inbox, MapPin, Phone, Search, Store } from "lucide-react";
+import { toast } from "sonner";
 import LocationPicker from "@/components/custom/LocationPicker";
 import MapsLink from "@/components/custom/MapsLink";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { readBusinessAccounts } from "@/lib/admin/users";
+import { loadBusinessAccounts, readBusinessAccounts, type BusinessAccount } from "@/lib/admin/users";
 import { applicationForPremise, businessTypeLabels } from "@/lib/business/business";
 import { cn } from "@/lib/utils";
 
@@ -13,9 +14,27 @@ const ignoreLocationChange = () => undefined;
 
 /** Admin list of business accounts; clicking one shows every premise it owns. */
 export default function BusinessAccountsList() {
-    const [accounts] = useState(() => readBusinessAccounts());
+    const [accounts, setAccounts] = useState<BusinessAccount[]>(() => readBusinessAccounts());
+    const [loading, setLoading] = useState(true);
     const [query, setQuery] = useState("");
     const [selectedEmail, setSelectedEmail] = useState<string>();
+
+    useEffect(() => {
+        let active = true;
+        loadBusinessAccounts()
+            .then((rows) => {
+                if (active) setAccounts(rows);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load business accounts.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const text = query.trim().toLowerCase();
     const visible = accounts.filter((account) =>
@@ -46,7 +65,7 @@ export default function BusinessAccountsList() {
             {visible.length === 0 ? (
                 <div className="mt-4 rounded-lg bg-muted px-4 py-8 text-center">
                     <Inbox className="mx-auto size-8 text-muted-foreground" aria-hidden />
-                    <p className="mt-2 text-sm font-medium">No business accounts here</p>
+                    <p className="mt-2 text-sm font-medium">{loading ? "Loading business accounts…" : "No business accounts here"}</p>
                     <p className="mt-1 text-sm text-muted-foreground">
                         Accounts appear here once their business application is approved.
                     </p>

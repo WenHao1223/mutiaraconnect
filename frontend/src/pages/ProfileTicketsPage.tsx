@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { Plus, SearchX, Ticket as TicketIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -8,10 +8,11 @@ import TicketList from "@/components/tickets/TicketList";
 import TicketLookup from "@/components/tickets/TicketLookup";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/auth";
-import { readPremises, readRemovedPremiseIds } from "@/lib/business/business";
+import { loadOwnPremises, readPremises } from "@/lib/business/business";
 import {
     applyTicketChange,
     getTicketsForUser,
+    loadTickets,
     matchesTicketQuery,
     normalizeTicketId,
     submitTicket,
@@ -27,9 +28,16 @@ const subtitles: Partial<Record<AppUser["role"], string>> = {
 
 /** My Tickets: shared by residents and business premises. Admins manage tickets elsewhere. */
 export default function TicketsPage() {
-    const { user } = useAuth();
+    const { user, loading } = useAuth();
     const location = useLocation();
 
+    if (loading) {
+        return (
+            <div className="flex flex-1 items-center justify-center py-16 text-sm text-muted-foreground">
+                Loading account…
+            </div>
+        );
+    }
     if (!user) return <Navigate to={PATHS.login} state={{ from: `${location.pathname}${location.search}` }} replace />;
     if (user.role === "admin" || user.role === "super_admin") {
         return <Navigate to={PATHS.admin} replace />;
@@ -37,7 +45,7 @@ export default function TicketsPage() {
     const requestedId = new URLSearchParams(location.search).get("ticket");
     // A notification can target a different ticket while this page is already open.
     // Remount for that navigation to refresh owned tickets and clear stale searches/forms.
-    return <TicketsView key={`${user.email ?? user.name}:${location.key}`} user={user}
+    return <TicketsView key={`${user.id ?? user.email ?? user.name}:${location.key}`} user={user}
         requestedId={requestedId ? normalizeTicketId(requestedId) : undefined} />;
 }
 
@@ -45,23 +53,45 @@ function TicketsView({ user, requestedId }: { user: AppUser; requestedId?: strin
     const detailRef = useRef<HTMLDivElement>(null);
 
     const [myTickets, setMyTickets] = useState<Ticket[]>(() => getTicketsForUser(user.email));
+    const [loading, setLoading] = useState(true);
     const [selectedId, setSelectedId] = useState<string | undefined>(() => requestedId ?? myTickets[0]?.id);
     const [query, setQuery] = useState("");
-    // With no tickets yet, open the form straight away.
-    const [showForm, setShowForm] = useState(() => myTickets.length === 0 && !requestedId);
+    const [showForm, setShowForm] = useState(false);
+    const [premises, setPremises] = useState(() =>
+        user.role === "business_premise" ? (user.businesses ?? readPremises(user.id)) : [],
+    );
 
-    const removed = new Set(readRemovedPremiseIds(user.email));
-    const premises =
-        user.role === "business_premise"
-            ? [...(user.businesses ?? []), ...readPremises(user.email)].filter(
-                  (premise) => !removed.has(premise.id),
-              )
-            : [];
+    useEffect(() => {
+        let active = true;
+        void Promise.all([
+            loadTickets(),
+            user.role === "business_premise" ? loadOwnPremises() : Promise.resolve([]),
+        ])
+            .then(([, ownPremises]) => {
+                if (!active) return;
+                const rows = getTicketsForUser(user.email);
+                setMyTickets(rows);
+                setSelectedId((current) => current ?? requestedId ?? rows[0]?.id);
+                if (rows.length === 0 && !requestedId) setShowForm(true);
+                if (user.role === "business_premise") setPremises(ownPremises);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load tickets.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [user.id, user.email, user.role, requestedId]);
 
     // Tracking filters the list in place instead of changing the URL.
     const visible = myTickets.filter((ticket) => matchesTicketQuery(ticket, query));
     // Resolve links only against this account's list, never the public ticket lookup.
-    const requestedUnavailable = Boolean(requestedId && selectedId === requestedId && !myTickets.some((ticket) => ticket.id === requestedId));
+    const requestedUnavailable = Boolean(
+        !loading && requestedId && selectedId === requestedId && !myTickets.some((ticket) => ticket.id === requestedId),
+    );
     const selected = requestedUnavailable ? undefined : visible.find((t) => t.id === selectedId) ?? visible[0];
 
     function select(id: string) {
@@ -72,23 +102,27 @@ function TicketsView({ user, requestedId }: { user: AppUser; requestedId?: strin
         }
     }
 
-    function openTicket(values: TicketFormValues) {
-        const ticket = submitTicket({
-            email: values.anonymous ? undefined : user.email,
-            category: values.category,
-            description: values.description,
-            location: values.location.address,
-            latitude: values.location.latitude,
-            longitude: values.location.longitude,
-            premise: values.premise,
-            hasPhoto: values.hasPhoto,
-            photos: values.photos,
-        });
-        setMyTickets((current) => [ticket, ...current]);
-        setSelectedId(ticket.id);
-        setQuery("");
-        setShowForm(false);
-        toast.success(`Ticket ${ticket.id} submitted.`);
+    async function openTicket(values: TicketFormValues) {
+        try {
+            const ticket = await submitTicket({
+                email: values.anonymous ? undefined : user.email,
+                category: values.category,
+                description: values.description,
+                location: values.location.address,
+                latitude: values.location.latitude,
+                longitude: values.location.longitude,
+                premise: values.premise,
+                hasPhoto: values.hasPhoto,
+                photos: values.photos,
+            });
+            setMyTickets((current) => [ticket, ...current]);
+            setSelectedId(ticket.id);
+            setQuery("");
+            setShowForm(false);
+            toast.success(`Ticket ${ticket.id} submitted.`);
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not submit ticket.");
+        }
     }
 
     return (

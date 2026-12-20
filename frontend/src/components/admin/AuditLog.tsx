@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { readAuditLog } from "@/lib/admin/audit";
+import { loadAuditLog, readAuditLog } from "@/lib/admin/audit";
 import { formatDateTime } from "@/lib/tickets/tickets";
-import type { AuditAction } from "@/types/audit";
+import type { AuditAction, AuditLogEntry } from "@/types/audit";
 
 const actionLabels: Record<AuditAction, string> = {
     sign_in: "Sign in",
@@ -24,8 +25,26 @@ const actionLabels: Record<AuditAction, string> = {
 
 /** Super admin tool: a read-only trail of who did what and when. */
 export default function AuditLog() {
-    const [entries] = useState(() => readAuditLog());
+    const [entries, setEntries] = useState<AuditLogEntry[]>(() => readAuditLog());
+    const [loading, setLoading] = useState(true);
     const [filter, setFilter] = useState<AuditAction | "all">("all");
+
+    useEffect(() => {
+        let active = true;
+        loadAuditLog()
+            .then((rows) => {
+                if (active) setEntries(rows);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load audit log.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const visible = filter === "all" ? entries : entries.filter((entry) => entry.action === filter);
 
@@ -75,7 +94,7 @@ export default function AuditLog() {
                             {visible.length === 0 && (
                                 <TableRow>
                                     <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                                        No audit entries yet.
+                                        {loading ? "Loading audit entries…" : "No audit entries yet."}
                                     </TableCell>
                                 </TableRow>
                             )}

@@ -14,9 +14,16 @@ import type { AppUser } from "@/types/user";
 const NOTIFICATIONS_PER_PAGE = 5;
 
 export default function ProfileNotificationsPage() {
-    const { user } = useAuth();
+    const { user, loading } = useAuth();
+    if (loading) {
+        return (
+            <div className="flex flex-1 items-center justify-center py-16 text-sm text-muted-foreground">
+                Loading account…
+            </div>
+        );
+    }
     if (!user) return <Navigate to={PATHS.login} state={{ from: PATHS.profileNotifications }} replace />;
-    return <NotificationInbox key={user.email ?? user.ic ?? user.name} user={user} />;
+    return <NotificationInbox key={user.id ?? user.email ?? user.name} user={user} />;
 }
 
 function NotificationInbox({ user }: { user: AppUser }) {

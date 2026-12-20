@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Inbox, Search, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import ApplicationDetail from "@/components/business/ApplicationDetail";
@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth/auth";
-import { applicationStatusMeta, businessTypeLabels, isAccountApplication, readApplications } from "@/lib/business/business";
+import { applicationStatusMeta, businessTypeLabels, isAccountApplication, loadApplications, readApplications } from "@/lib/business/business";
 import { approveApplication, rejectApplication, ReviewError } from "@/lib/business/review";
 import { formatDate } from "@/lib/tickets/tickets";
 import { tone } from "@/lib/tones";
@@ -24,21 +24,40 @@ type Filter = ApplicationStatus | "all";
 
 const filters: Filter[] = ["pending", "approved", "rejected", "all"];
 
-/** Newest first; applications are stored in the order they were submitted. */
-const newestFirst = () => [...readApplications()].reverse();
+/** Already ordered newest first by V_APPLICATION_QUEUE. */
+const newestFirst = () => [...readApplications()];
 
 /** Admin tool: review business account applications and approve or reject them. */
 export default function ApplicationReview() {
     const { user } = useAuth();
-    const actor = user?.email ?? user?.name ?? "Admin";
+    const actor = user?.name ?? user?.email ?? "Admin";
 
     const [applications, setApplications] = useState(newestFirst);
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
     const [filter, setFilter] = useState<Filter>("pending");
     const [query, setQuery] = useState("");
     const [selectedId, setSelectedId] = useState<string>();
     const [rejecting, setRejecting] = useState(false);
     const [reason, setReason] = useState("");
     const [reasonError, setReasonError] = useState<string>();
+
+    useEffect(() => {
+        let active = true;
+        loadApplications()
+            .then((rows) => {
+                if (active) setApplications(rows);
+            })
+            .catch((err) => {
+                if (active) toast.error(err instanceof Error ? err.message : "Could not load applications.");
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const count = (value: Filter) =>
         value === "all" ? applications.length : applications.filter((a) => a.status === value).length;
@@ -72,23 +91,29 @@ export default function ApplicationReview() {
         open(undefined);
     }
 
-    function approve(application: BusinessApplication) {
+    async function approve(application: BusinessApplication) {
+        setSubmitting(true);
         try {
-            approveApplication(application, actor);
+            await approveApplication(application, actor);
             decided();
             toast.success(`${application.businessName} approved. ${application.applicantName} is now a business premise.`);
         } catch (error) {
             toast.error(error instanceof ReviewError ? error.message : "Couldn't approve this application.");
+        } finally {
+            setSubmitting(false);
         }
     }
 
-    function reject(application: BusinessApplication) {
+    async function reject(application: BusinessApplication) {
+        setSubmitting(true);
         try {
-            rejectApplication(application, reason, actor);
+            await rejectApplication(application, reason, actor);
             decided();
             toast.success(`${application.businessName} rejected.`);
         } catch (error) {
-            setReasonError(error instanceof ReviewError ? error.message : "Couldn't reject this application.");
+            setReasonError(error instanceof Error ? error.message : "Couldn't reject this application.");
+        } finally {
+            setSubmitting(false);
         }
     }
 
@@ -135,7 +160,7 @@ export default function ApplicationReview() {
                     {visible.length === 0 ? (
                         <div className="mt-4 rounded-lg bg-muted px-4 py-8 text-center">
                             <Inbox className="mx-auto size-8 text-muted-foreground" aria-hidden />
-                            <p className="mt-2 text-sm font-medium">No applications here</p>
+                            <p className="mt-2 text-sm font-medium">{loading ? "Loading applications…" : "No applications here"}</p>
                             <p className="mt-1 text-sm text-muted-foreground">
                                 Residents apply from Account Settings → Business account.
                             </p>
@@ -238,9 +263,10 @@ export default function ApplicationReview() {
                                             </Button>
                                             <Button
                                                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                                onClick={() => reject(selected)}
+                                                disabled={submitting}
+                                                onClick={() => void reject(selected)}
                                             >
-                                                Reject application
+                                                {submitting ? "Rejecting…" : "Reject application"}
                                             </Button>
                                         </>
                                     ) : (
@@ -267,8 +293,8 @@ export default function ApplicationReview() {
                                                     </AlertDialogHeader>
                                                     <AlertDialogFooter>
                                                         <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                        <AlertDialogAction onClick={() => approve(selected)}>
-                                                            Approve
+                                                        <AlertDialogAction disabled={submitting} onClick={() => void approve(selected)}>
+                                                            {submitting ? "Approving…" : "Approve"}
                                                         </AlertDialogAction>
                                                     </AlertDialogFooter>
                                                 </AlertDialogContent>
