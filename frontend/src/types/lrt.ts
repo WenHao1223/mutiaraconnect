@@ -46,6 +46,5 @@ export interface LrtLineInfo {
     color: string;
     lengthKm: number;
     stationCount: number;
-    AlignmentType: string;
     summary: string;
 }
