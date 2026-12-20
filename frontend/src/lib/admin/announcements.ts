@@ -19,7 +19,7 @@ const ANNOUNCEMENTS_EVENT =
     (import.meta.env.VITE_ANNOUNCEMENTS_EVENT as string | undefined) ?? "mutiaraconnect:announcements-changed";
 
 const FEED_SELECT =
-    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path, closure_state, is_read";
+    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path, closure_state, read_at, is_read";
 
 let announcementsCache: Announcement[] = [];
 let signedInReadIdsCache: string[] = [];
@@ -194,11 +194,18 @@ export function readReadAnnouncementIds(): string[] {
 export function markAnnouncementRead(id: string): string[] {
     if (isSignedInUser && currentUserId) {
         if (signedInReadIdsCache.includes(id)) return signedInReadIdsCache;
+        const readAt = new Date().toISOString();
         signedInReadIdsCache = [...signedInReadIdsCache, id];
+        announcementsCache = announcementsCache.map((item) =>
+            item.id === id ? { ...item, readAt } : item,
+        );
         notifyAnnouncementsChanged();
         void supabase
             .from("announcement_reads")
-            .upsert({ profile_id: currentUserId, announcement_id: id }, { onConflict: "profile_id,announcement_id" })
+            .upsert(
+                { profile_id: currentUserId, announcement_id: id, read_at: readAt },
+                { onConflict: "profile_id,announcement_id" },
+            )
             .then(({ error }) => {
                 if (error) void loadAnnouncements();
             });
@@ -215,6 +222,9 @@ export function markAnnouncementRead(id: string): string[] {
 export function markAnnouncementUnread(id: string): string[] {
     if (isSignedInUser && currentUserId) {
         signedInReadIdsCache = signedInReadIdsCache.filter((item) => item !== id);
+        announcementsCache = announcementsCache.map((item) =>
+            item.id === id ? { ...item, readAt: undefined } : item,
+        );
         notifyAnnouncementsChanged();
         void supabase
             .from("announcement_reads")
@@ -236,12 +246,18 @@ export function markAnnouncementUnread(id: string): string[] {
 export function markAllAnnouncementsRead(ids?: string[]): string[] {
     const targetIds = ids ?? announcementsCache.map((item) => item.id);
     if (isSignedInUser && currentUserId) {
+        const newlyRead = new Set(targetIds.filter((id) => !signedInReadIdsCache.includes(id)));
+        const readAt = new Date().toISOString();
         const merged = Array.from(new Set([...signedInReadIdsCache, ...targetIds]));
         signedInReadIdsCache = merged;
+        announcementsCache = announcementsCache.map((item) =>
+            newlyRead.has(item.id) ? { ...item, readAt } : item,
+        );
         notifyAnnouncementsChanged();
-        const rows = targetIds.map((announcementId) => ({
+        const rows = Array.from(newlyRead).map((announcementId) => ({
             profile_id: currentUserId!,
             announcement_id: announcementId,
+            read_at: readAt,
         }));
         if (rows.length > 0) {
             void supabase

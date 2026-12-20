@@ -401,6 +401,9 @@ export default function ClosureManager() {
                                 <p className="mt-1 text-xs text-muted-foreground">
                                     {formatDate(closure.startAt)} – {formatDate(closure.endAt)}
                                 </p>
+                                {closure.createdBy && (
+                                    <p className="mt-1 text-xs text-muted-foreground">Created by {closure.createdBy}</p>
+                                )}
                                 <div className="mt-3">
                                     <Label htmlFor={`closure-schedule-${closure.id}`}>Construction schedule</Label>
                                     <Select

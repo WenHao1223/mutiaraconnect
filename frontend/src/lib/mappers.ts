@@ -239,6 +239,7 @@ export interface DbRoadClosureRow {
     start_at: string;
     end_at: string;
     status: string;
+    created_by_label: string;
     state?: string | null;
 }
 
@@ -260,6 +261,7 @@ export function mapRoadClosure(row: DbRoadClosureRow): RoadClosure {
         startAt: row.start_at,
         endAt: row.end_at,
         status: row.status as ClosureStatus,
+        createdBy: row.created_by_label,
     };
 }
 
@@ -276,6 +278,7 @@ export interface DbAnnouncementFeedRow {
     source_closure_id: string | null;
     letter_path: string | null;
     closure_state?: string | null;
+    read_at?: string | null;
     is_read?: boolean | null;
 }
 
@@ -294,6 +297,7 @@ export function mapAnnouncement(row: DbAnnouncementFeedRow): Announcement {
         sourceClosureId: row.source_closure_id ?? undefined,
         closureState: (row.closure_state ?? undefined) as TimeState | undefined,
         letterUrl: getAnnouncementLetterUrl(row.letter_path),
+        readAt: row.read_at ?? undefined,
     };
 }
 

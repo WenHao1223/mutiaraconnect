@@ -17,6 +17,7 @@ const sampleClosure: RoadClosure = {
     startAt: "2026-11-01T23:00:00+08:00",
     endAt: "2026-11-15T05:00:00+08:00",
     status: "active",
+    createdBy: "Admin",
     extent: "partial",
     hours: { from: "23:00", to: "05:00" },
 };

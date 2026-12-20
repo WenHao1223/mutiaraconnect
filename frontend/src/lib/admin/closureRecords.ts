@@ -7,7 +7,7 @@ let closuresCache: RoadClosure[] = [];
 let closureStatesCache: Record<string, string> = {};
 
 const CLOSURE_SELECT =
-    "closure_id, kind, title, road, area, reason, alternative, pedestrian, extent, hours_from, hours_to, path, latitude, longitude, start_at, end_at, status, state";
+    "closure_id, kind, title, road, area, reason, alternative, pedestrian, extent, hours_from, hours_to, path, latitude, longitude, start_at, end_at, status, created_by_label, state";
 
 export async function fetchClosureRecords(): Promise<RoadClosure[]> {
     const { data, error } = await supabase

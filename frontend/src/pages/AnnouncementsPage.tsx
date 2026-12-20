@@ -53,6 +53,7 @@ import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
 import { tone } from "@/lib/tones";
 import { matchesPublicationDate, publicationDateKey } from "@/lib/announcementDate";
+import { relativeTime } from "@/lib/mappers";
 
 const typeBadgeStyle: Record<
     Announcement["type"],
@@ -643,6 +644,7 @@ function AnnouncementCard({ item, rowKey, isUnread, expanded, onToggleExpanded, 
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {item.area && <span className="inline-flex items-center gap-1"><MapPin className="size-3 shrink-0" aria-hidden />{item.area}</span>}
                 <span>{dateLabel}</span>
+                {!isUnread && item.readAt && <span>Read {relativeTime(item.readAt)}</span>}
                 {item.updatedAt && <span>Updated {new Date(item.updatedAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}</span>}
             </div>
             <p ref={bodyRef} id={`announcement-body-${rowKey}`} className={cn("mt-3 min-w-0 whitespace-pre-line break-words text-sm leading-6 text-muted-foreground", !expanded && "line-clamp-4")}>{item.body}</p>
