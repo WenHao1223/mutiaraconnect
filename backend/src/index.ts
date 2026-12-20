@@ -3,7 +3,6 @@ import express from "express";
 import { config } from "./config.js";
 import { errorMiddleware, HttpError } from "./lib/http.js";
 import { attachAuth } from "./middleware/auth.js";
-import { anonSupabase } from "./lib/supabase.js";
 import { rateLimit } from "./middleware/rateLimit.js";
 import { accountRouter } from "./routes/account.js";
 import { adminRouter } from "./routes/admin.js";
@@ -50,9 +49,11 @@ app.use(express.json({ limit: "40mb" }));
 
 app.get("/health", async (_req, res) => {
     try {
-        const { error } = await anonSupabase.from("LRT_LINES").select("LINE_ID").limit(1);
-        if (error) {
-            res.status(503).json({ ok: false, supabase: "unreachable", detail: error.message });
+        const response = await fetch(`${config.supabaseUrl}/rest/v1/`, {
+            headers: { apikey: config.supabaseAnonKey },
+        });
+        if (!response.ok) {
+            res.status(503).json({ ok: false, supabase: "unreachable", detail: `HTTP ${response.status}` });
             return;
         }
         res.json({ ok: true, supabase: "ok" });
