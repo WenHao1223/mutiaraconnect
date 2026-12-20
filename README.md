@@ -10,7 +10,7 @@ announcements, road closures, and construction schedules.
 | Path | Purpose |
 | --- | --- |
 | `frontend/` | React + Vite single-page app. See [`frontend/README.md`](frontend/README.md) for setup, environment variables, browser storage, scripts, and contributor notes. |
-| `backend/` | Node.js + Express API wrapper (TypeScript). Owns all table, RPC, Storage and Edge Function data calls; validates input with Zod and returns domain DTOs. See [`backend/.env.example`](backend/.env.example) and [`backend/src/index.ts`](backend/src/index.ts). |
+| `backend/` | Node.js + Express API wrapper (TypeScript). Owns all table, RPC, Storage and Edge Function data calls; validates input with Zod and returns domain DTOs. See [`backend/README.md`](backend/README.md). |
 | `database/` | Supabase backend: SQL schema, RLS policies, seed data, and Edge Functions. See [`database/README.md`](database/README.md). |
 | `database/scripts/` | Node helpers for applying snippets and uploading storage files. See [`database/scripts/README.md`](database/scripts/README.md). |
 | `docs/` | Design documents, including the ERD. |
@@ -19,7 +19,7 @@ announcements, road closures, and construction schedules.
 ## Documentation
 
 - [`frontend/README.md`](frontend/README.md) — frontend setup and internals
-- [`backend/.env.example`](backend/.env.example) — API wrapper environment template
+- [`backend/README.md`](backend/README.md) — API wrapper setup, environment variables, routes, and deployment
 - [`database/README.md`](database/README.md) — database schema, policies, and modules
 - [`database/scripts/README.md`](database/scripts/README.md) — database and storage helper scripts
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
