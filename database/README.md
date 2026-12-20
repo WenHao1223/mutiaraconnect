@@ -141,6 +141,120 @@ Known limits to mention honestly: per-IP rate limiting is not in the database (u
 node run-snippets.js local --only 6,7
 ```
 
+## Local setup
+
+```bash
+cd database/scripts
+npm install
+cp .env.example .env   # fill in LOCAL_DB_URL and LOCAL_SERVICE_ROLE_KEY
+npm run db:local
+npm run upload:letters:local
+```
+
+`run-snippets.js` creates all tables, RLS policies, seed data, and storage buckets (`8-storage.sql`).
+`upload-letters.js` must be run separately afterwards — SQL cannot upload files. It sends each PDF
+from `frontend/src/data/letters` to the `announcement-letters` bucket using the service-role key.
+Get `LOCAL_SERVICE_ROLE_KEY` from `supabase status`. See [`scripts/README.md`](scripts/README.md).
+
+## Remote setup (first time)
+
+Requires the Supabase CLI logged in (`supabase login`) and `PROD_PROJECT_REF` + `PROD_SERVICE_ROLE_KEY`
+filled in `scripts/.env`.
+
+```bash
+cd database/scripts
+npm install
+cp .env.example .env   # fill in PROD_PROJECT_REF and PROD_SERVICE_ROLE_KEY
+npm run db:prod -- --no-seed   # apply full schema; omit --no-seed to include demo accounts
+npm run upload:letters:prod
+```
+
+The prod run asks you to type the project ref as confirmation before executing any destructive file.
+
+## Updating the schema on remote
+
+A full default run drops and recreates every table, wiping all data. To reapply only procedures,
+RLS, and views without touching data:
+
+```bash
+npm run db:prod -- --only 3,4,5
+```
+
+For other partial updates use `--only` with the relevant file numbers, e.g. `--only 3.4` to
+reapply only the ticket procedures. Run `--dry-run` first to confirm what will execute:
+
+```bash
+npm run db:prod -- --only 3,4,5 --dry-run
+npm run db:prod -- --only 3,4,5
+```
+
+If tables must be recreated (schema change to `1-create-tables.sql`), back up data first, then
+run the full rebuild:
+
+```bash
+npm run db:prod -- --reset          # drops public schema, recreates everything
+npm run upload:letters:prod         # re-upload letters after bucket is recreated
+```
+
+## Deploying Edge Functions
+
+Both functions must be deployed from the repository root (not `database/scripts`) using the
+Supabase CLI. Run `supabase login` first if not already authenticated.
+
+### manage-users
+
+Handles super admin invitations for admin and business owner accounts (needs the service-role key
+server-side).
+
+```bash
+supabase functions deploy manage-users --workdir database --project-ref <ref>
+supabase secrets set FRONTEND_URL=https://<frontend-host> --project-ref <ref>
+```
+
+### mydigitalid-auth
+
+Completes the MyDigital ID SSO authorization-code flow server-side (keeps the client secret out of
+the browser).
+
+```bash
+supabase functions deploy mydigitalid-auth --workdir database --project-ref <ref>
+supabase secrets set \
+  FRONTEND_URL=https://<frontend-host> \
+  MYDIGITALID_BASE_URL=https://sso.digital-id.my \
+  MYDIGITALID_REALM=mydid \
+  MYDIGITALID_CLIENT_ID=<client-id> \
+  MYDIGITALID_CLIENT_SECRET=<client-secret> \
+  --project-ref <ref>
+```
+
+Register `https://<frontend-host>/auth/mydigitalid/callback` as an allowed redirect URI on the
+MyDigital ID SSO client. Also add it to the Supabase Auth URL allow-list in the dashboard.
+
+### Demo mode (no MyDigital ID credentials)
+
+If you cannot register with MyDigital ID, enable the built-in demo identity provider.
+**Never enable this in production** — it skips real identity verification.
+
+1. Set in `frontend/.env`: `VITE_MYDIGITALID_DEMO=true`
+2. Set in `database/supabase/functions/.env`: `MYDIGITALID_DEMO_MODE=true`
+3. Deploy with the demo flag:
+
+   ```bash
+   supabase functions deploy mydigitalid-auth --workdir database --project-ref <ref>
+   supabase secrets set FRONTEND_URL=https://<frontend-host> MYDIGITALID_DEMO_MODE=true --project-ref <ref>
+   ```
+
+To serve locally instead:
+
+```bash
+supabase functions serve mydigitalid-auth --workdir database --env-file database/supabase/functions/.env
+```
+
+### Redeploying after changes
+
+Re-run the same `supabase functions deploy` command — it replaces the existing function. Secrets
+are persistent and do not need to be re-set unless they change.
+
 ## Frontend hook-up (later)
 
 The frontend is untouched. When you switch it over, it needs `@supabase/supabase-js` and two env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`). Each mock module has a direct counterpart:
