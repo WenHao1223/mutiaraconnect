@@ -1,0 +1,5 @@
+-- =============================================================================
+-- 5.2 LRT NETWORK VIEWS
+--    No views needed: LRT_LINES and LRT_STATIONS are public reference tables and
+--    can be queried directly through RLS (4.2).
+-- =============================================================================

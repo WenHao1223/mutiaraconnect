@@ -1,0 +1,19 @@
+-- =============================================================================
+-- 5.0 VIEWS: GENERAL NOTES
+--    Run order: 1 -> 2 -> 3.0..3.6 -> 4.0..4.6 -> 5.0 -> 5.1 -> ... -> 5.6
+--
+--    Read-only lookups for the app (dashboards, queues, map). Query them like tables:
+--    supabase.from('v_ticket_detail').select('*').
+--
+--    Naming: V_* view. Unquoted names are stored lowercase (v_ticket_detail).
+--
+--    SECURITY: every view is created WITH (security_invoker = true), so the RLS policies of
+--    the underlying tables (4.1..4.6) still apply to the caller. Without it a view runs as its
+--    owner and would bypass RLS. Keep this option on every new view.
+--
+--    Views are read-only: INSERT / UPDATE / DELETE are revoked at the end of each file
+--    (simple views are otherwise auto-updatable). Private views are also revoked from anon.
+--
+--    Re-runnable with CREATE OR REPLACE VIEW. Renaming / removing / reordering a column
+--    needs DROP VIEW ... CASCADE first (then re-run 5.0..5.6 in order).
+-- =============================================================================

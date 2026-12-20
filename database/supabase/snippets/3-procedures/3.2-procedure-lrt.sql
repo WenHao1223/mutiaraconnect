@@ -1,0 +1,5 @@
+-- =============================================================================
+-- 3.2 LRT NETWORK
+--    No procedures needed: LRT_LINES and LRT_STATIONS are public reference data
+--    read directly through RLS (4.2). Only admins (A, S) write them.
+-- =============================================================================
