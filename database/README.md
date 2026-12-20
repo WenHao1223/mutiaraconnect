@@ -87,7 +87,7 @@ the modules that own buckets (`8.3` business, `8.4` tickets, `8.5` announcements
 - `NOTIFICATIONS` (private account events)
 - `AUDIT_LOGS` (append-only)
 
-Public ids keep the readable form the frontend already uses (`FB-2041`, `RC-1061`, `AN-101`, `CS-301`, `st-komtar`, `BP-KOPITIAM`) as TEXT primary keys. New rows get a random prefixed id.
+Public ids use readable prefixed forms (`FB-1`, `RC-1`, `AN-1`, `CS-1`, `st-komtar`, `BP-KOPITIAM`) as TEXT primary keys. New rows get a random prefixed id.
 
 ## Who can do what
 

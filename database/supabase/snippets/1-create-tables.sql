@@ -11,10 +11,9 @@
 --      1.6 Notifications & audit              3.6 / 4.6 / 5.6
 --
 --    Conventions
---      * Public-facing records keep the readable ids the frontend already uses
---        (FB-2041, RC-1061, AN-101, CS-301, st-komtar, BP-KOPITIAM) as TEXT primary
---        keys, so data/*.json can be loaded without remapping. New rows get a
---        random prefixed id (DEFAULT 'FB-' || ...gen_random_uuid()...).
+--      * Public-facing records use readable prefixed ids
+--        (FB-1, RC-1, AN-1, CS-1, st-komtar, BP-KOPITIAM) as TEXT primary
+--        keys. New rows get a random prefixed id (DEFAULT 'FB-' || ...gen_random_uuid()...).
 --      * Accounts use the auth.users UUID (PROFILES.PROFILE_ID = auth.users.id).
 --      * Every timestamp is TIMESTAMPTZ. Display in Asia/Kuala_Lumpur in the app.
 --      * Codes are single letters (ROLE, GENDER) or lower_snake_case words (STATUS,

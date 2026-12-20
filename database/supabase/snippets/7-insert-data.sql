@@ -10,10 +10,8 @@
 --      One kopitiam owned by the business demo account, one noise ticket from the
 --      resident, and one pending business application so the admin queue is not empty.
 --
---    This is a SMALL seed so the schema can be smoke-tested. The full mock data in
---    frontend/src/data/*.json is loaded separately (it keeps the same ids: AN-101, RC-1061,
---    CS-301, st-komtar, FB-2041, BP-KOPITIAM ...), so the rows below use those ids and the
---    later import should skip them or run after 6-truncate-data.sql.
+--    This is a SMALL seed so the schema can be smoke-tested. Sample ids start at 1:
+--    BA-1, FB-1, FBK-1, RC-1, AN-1, AN-2, CS-1, NT-1, NT-2.
 --
 --    Logins: see demo-accounts.md. Password for every account: Mutiara@12345
 -- =============================================================================
@@ -111,64 +109,64 @@ INSERT INTO BUSINESS_PREMISES (PREMISE_ID, OWNER_ID, NAME, REG_NO, BUSINESS_TYPE
 -- One pending application so the admin review queue has an item (no real file behind it).
 INSERT INTO BUSINESS_APPLICATIONS (APPLICATION_ID, KIND, APPLICANT_ID, BUSINESS_NAME, REG_NO, BUSINESS_TYPE, CONTACT_PHONE,
                                    PREMISE_ADDRESS, LATITUDE, LONGITUDE, SUBMITTED_AT) VALUES
-    ('BA-DEMO-RESIDENT', 'account', pg_temp.UID(1), 'Demo Resident Laundry', '202401999888 (0099001-K)', 'services',
+    ('BA-1', 'account', pg_temp.UID(1), 'Demo Resident Laundry', '202401999888 (0099001-K)', 'services',
      '012-345 6789', '5, Jalan Gurdwara, 10300 George Town, Pulau Pinang', 5.4130, 100.3284,
      TIMESTAMPTZ '2026-10-16 10:00+08');
 INSERT INTO APPLICATION_DOCUMENTS (APPLICATION_ID, FILE_NAME, FILE_PATH) VALUES
-    ('BA-DEMO-RESIDENT', 'ssm-certificate.pdf', 'a0000000-0000-4000-8000-000000000001/ssm-certificate.pdf');
+    ('BA-1', 'ssm-certificate.pdf', 'a0000000-0000-4000-8000-000000000001/ssm-certificate.pdf');
 
 -- -----------------------------------------------------------------------------
 -- 7.4 TICKETS & FEEDBACK
 --    Ticket with history and feedback.
 -- -----------------------------------------------------------------------------
 INSERT INTO TICKETS (TICKET_ID, CATEGORY, LOCATION, LATITUDE, LONGITUDE, DESCRIPTION, STATUS, SUBMITTED_BY, SUBMITTED_AT, UPDATED_AT) VALUES
-    ('FB-2041', 'noise', 'Macallum', 5.4093, 100.3310, 'Loud piling after 10pm.', 'in_progress',
+    ('FB-1', 'noise', 'Macallum', 5.4093, 100.3310, 'Loud piling after 10pm.', 'in_progress',
      pg_temp.UID(1), TIMESTAMPTZ '2026-10-11 23:12+08', TIMESTAMPTZ '2026-10-13 14:05+08');
 INSERT INTO TICKET_UPDATES (TICKET_ID, STATUS, MESSAGE, BY_LABEL, AT) VALUES
-    ('FB-2041', 'received',     'We have received your ticket.',                       'System',            TIMESTAMPTZ '2026-10-11 23:12+08'),
-    ('FB-2041', 'under_review', 'Forwarded to the site contractor for explanation.',   'Community Liaison', TIMESTAMPTZ '2026-10-12 09:30+08'),
-    ('FB-2041', 'in_progress',  'Night piling has been rescheduled to before 10pm.',   'Community Liaison', TIMESTAMPTZ '2026-10-13 14:05+08');
+    ('FB-1', 'received',     'We have received your ticket.',                       'System',            TIMESTAMPTZ '2026-10-11 23:12+08'),
+    ('FB-1', 'under_review', 'Forwarded to the site contractor for explanation.',   'Community Liaison', TIMESTAMPTZ '2026-10-12 09:30+08'),
+    ('FB-1', 'in_progress',  'Night piling has been rescheduled to before 10pm.',   'Community Liaison', TIMESTAMPTZ '2026-10-13 14:05+08');
 
 INSERT INTO FEEDBACK (FEEDBACK_ID, CATEGORY, MESSAGE, SUBMITTED_BY, SUBMITTED_AT) VALUES
-    ('FBK-1001', 'compliment', 'The weekend closure notices were clear and early. Thank you.', pg_temp.UID(1), TIMESTAMPTZ '2026-10-15 12:00+08');
+    ('FBK-1', 'compliment', 'The weekend closure notices were clear and early. Thank you.', pg_temp.UID(1), TIMESTAMPTZ '2026-10-15 12:00+08');
 
 -- -----------------------------------------------------------------------------
 -- 7.5 CLOSURE, ADVISORY, WORK PACKAGE
 -- -----------------------------------------------------------------------------
 INSERT INTO ROAD_CLOSURES (CLOSURE_ID, KIND, TITLE, ROAD, AREA, REASON, ALTERNATIVE, PEDESTRIAN, EXTENT,
                            PATH, LATITUDE, LONGITUDE, START_AT, END_AT, STATUS, CREATED_BY_LABEL, CREATED_AT) VALUES
-    ('RC-1061', 'closure', 'Jalan Gurdwara', 'Jalan Gurdwara', 'Komtar', 'Utility trench for the Komtar station entrance', '',
+    ('RC-1', 'closure', 'Jalan Gurdwara', 'Jalan Gurdwara', 'Komtar', 'Utility trench for the Komtar station entrance', '',
      'Footpath closed; cross at Jalan Dato Keramat', 'full',
      '[{"latitude": 5.413373, "longitude": 100.328424}, {"latitude": 5.411732, "longitude": 100.328200}]'::JSONB,
      5.4126, 100.3283, TIMESTAMPTZ '2026-10-12 08:00+08', TIMESTAMPTZ '2026-12-20 18:00+08', 'active',
      'MRT Corp Corridor Control', TIMESTAMPTZ '2026-10-10 09:00+08');
 
 INSERT INTO ANNOUNCEMENTS (ANNOUNCEMENT_ID, TITLE, BODY, TYPE, AREA, PINNED, PUBLISHED_AT, CREATED_BY_LABEL) VALUES
-    ('AN-101', 'Weekend Lane Contraction Along Jalan Magazine & Komtar',
+    ('AN-1', 'Weekend Lane Contraction Along Jalan Magazine & Komtar',
      'Two-lane contraflow will be in effect near Komtar Interchange (S19) from Saturday 10:00 PM to Monday 5:00 AM.',
      'closure', 'Komtar', TRUE, TIMESTAMPTZ '2026-10-17 06:00+08', 'MRT Corp Corridor Control');
 INSERT INTO ANNOUNCEMENTS (ANNOUNCEMENT_ID, TITLE, BODY, TYPE, AREA, PUBLISHED_AT, CREATED_BY_LABEL, SOURCE_CLOSURE_ID) VALUES
-    ('AN-102', 'Road closure: Jalan Gurdwara',
+    ('AN-2', 'Road closure: Jalan Gurdwara',
      E'Status: Closed now\nRoad: Jalan Gurdwara\nReason: Utility trench for the Komtar station entrance',
-     'closure', 'Komtar', TIMESTAMPTZ '2026-10-10 09:05+08', 'MRT Corp Corridor Control', 'RC-1061');
+     'closure', 'Komtar', TIMESTAMPTZ '2026-10-10 09:05+08', 'MRT Corp Corridor Control', 'RC-1');
 
 INSERT INTO CONSTRUCTION_SCHEDULES (SCHEDULE_ID, TITLE, DESCRIPTION, AREA, STARTS_AT, ENDS_AT, STATUS, UPDATED_BY_LABEL, UPDATED_AT) VALUES
-    ('CS-301', 'Komtar station diaphragm walls & foundation piling',
+    ('CS-1', 'Komtar station diaphragm walls & foundation piling',
      'Diaphragm wall construction, bored piling, and ground anchors around the elevated interchange box.',
      'Komtar', TIMESTAMPTZ '2026-10-01 08:00+08', TIMESTAMPTZ '2026-12-15 18:00+08', 'ongoing',
      'MRT Corp Corridor Control', TIMESTAMPTZ '2026-10-16 10:00+08');
-INSERT INTO SCHEDULE_STATIONS (SCHEDULE_ID, STATION_ID) VALUES ('CS-301', 'st-komtar');
-INSERT INTO SCHEDULE_CLOSURES (SCHEDULE_ID, CLOSURE_ID) VALUES ('CS-301', 'RC-1061');
-INSERT INTO SCHEDULE_ANNOUNCEMENTS (SCHEDULE_ID, ANNOUNCEMENT_ID) VALUES ('CS-301', 'AN-101');
+INSERT INTO SCHEDULE_STATIONS (SCHEDULE_ID, STATION_ID) VALUES ('CS-1', 'st-komtar');
+INSERT INTO SCHEDULE_CLOSURES (SCHEDULE_ID, CLOSURE_ID) VALUES ('CS-1', 'RC-1');
+INSERT INTO SCHEDULE_ANNOUNCEMENTS (SCHEDULE_ID, ANNOUNCEMENT_ID) VALUES ('CS-1', 'AN-1');
 
 -- -----------------------------------------------------------------------------
 -- 7.6 NOTIFICATIONS & AUDIT
 -- -----------------------------------------------------------------------------
 INSERT INTO NOTIFICATIONS (NOTIFICATION_ID, RECIPIENT_ID, TYPE, TITLE, BODY, DESTINATION, REFERENCE_ID, CREATED_AT) VALUES
-    ('NT-SEC-101', pg_temp.UID(1), 'password_changed', 'Your password was changed',
+    ('NT-1', pg_temp.UID(1), 'password_changed', 'Your password was changed',
      'Your account password was changed. If you did not make this change, secure your account and contact support.',
      'settings', NULL, TIMESTAMPTZ '2026-10-17 09:00+08'),
-    ('NT-TK-101', pg_temp.UID(1), 'ticket_updated', 'Ticket updated',
-     'Ticket FB-2041: Night piling has been rescheduled to before 10pm.', 'tickets', 'FB-2041', TIMESTAMPTZ '2026-10-13 14:05+08');
+    ('NT-2', pg_temp.UID(1), 'ticket_updated', 'Ticket updated',
+     'Ticket FB-1: Night piling has been rescheduled to before 10pm.', 'tickets', 'FB-1', TIMESTAMPTZ '2026-10-13 14:05+08');
 
 COMMIT;

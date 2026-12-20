@@ -27,7 +27,7 @@ production.**
 
 | # | Email | Password | Role | Display name | IC | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `resident@example.com` | `Mutiara@12345` | R | DEMO RESIDENT | `900101-07-0001` | Owns ticket FB-2041, has a pending business application `BA-DEMO-RESIDENT` |
+| 1 | `resident@example.com` | `Mutiara@12345` | R | DEMO RESIDENT | `900101-07-0001` | Owns ticket `FB-1`, has a pending business application `BA-1` |
 | 2 | `business@example.com` | `Mutiara@12345` | B | DEMO BUSINESS OWNER | `850505-07-0002` | Owns premise `BP-KOPITIAM` |
 | 3 | `admin@example.com` | `Mutiara@12345` | A | DEMO ADMIN | `880808-07-0003` | Content, tickets, review queue, support desk, audit log |
 | 4 | `superadmin@example.com` | `Mutiara@12345` | S | DEMO SUPER ADMIN | `800303-07-0004` | Admin rights plus roles and account status |
