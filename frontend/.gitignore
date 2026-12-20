@@ -19,8 +19,9 @@ dist-ssr
 
 # Local env (contains secrets such as the Google Maps API key)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.log
 
 # Editor directories and files
 .vscode/*
