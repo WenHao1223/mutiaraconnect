@@ -493,7 +493,7 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
                                     filter.clear();
                                     filtersRef.current?.querySelector("summary")?.focus({ preventScroll: true });
                                 }} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                                    <span className="break-words">{filter.label}</span><X className="size-3 shrink-0" aria-hidden />
+                                    <span className="wrap-break-words">{filter.label}</span><X className="size-3 shrink-0" aria-hidden />
                                 </button>
                             ))}
                         </div>
@@ -647,7 +647,7 @@ function AnnouncementCard({ item, rowKey, isUnread, expanded, onToggleExpanded, 
                 {!isUnread && item.readAt && <span>Read {relativeTime(item.readAt)}</span>}
                 {item.updatedAt && <span>Updated {new Date(item.updatedAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}</span>}
             </div>
-            <p ref={bodyRef} id={`announcement-body-${rowKey}`} className={cn("mt-3 min-w-0 whitespace-pre-line break-words text-sm leading-6 text-muted-foreground", !expanded && "line-clamp-4")}>{item.body}</p>
+            <p ref={bodyRef} id={`announcement-body-${rowKey}`} className={cn("mt-3 min-w-0 whitespace-pre-line wrap-break-words text-sm leading-6 text-muted-foreground", !expanded && "line-clamp-4")}>{item.body}</p>
             {showToggle && (
                 <button
                     ref={toggleRef}

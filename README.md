@@ -15,6 +15,7 @@ announcements, road closures, and construction schedules.
 | `database/scripts/` | Node helpers for applying snippets and uploading storage files. See [`database/scripts/README.md`](database/scripts/README.md). |
 | `docs/` | Design documents, including the ERD. |
 | `CONTRIBUTING.md` | Branching, commit, and pull request guidelines. |
+| `.github/workflows/` | Automated GitHub Actions CI pipeline for frontend linting, typechecking, building, testing, and backend compilation. |
 
 ## Documentation
 
@@ -51,6 +52,13 @@ announcements, road closures, and construction schedules.
    Keep `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for Supabase Auth. Leave `VITE_API_URL`
    empty in local development to use `/api` through the Vite proxy (`http://localhost:4000`); set it
    to the deployed API base URL (for example `https://api.example.com/api`) in production.
+
+## Continuous Integration (Automated Verification)
+
+Every push and pull request targeting `main` or `dev` triggers the GitHub Actions workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) to enforce code quality and build integrity before merging:
+
+- **Frontend (`frontend/`)**: Installs dependencies (`npm ci`), runs ESLint (`npm run lint`), verifies TypeScript types (`npm run typecheck`), validates the Vite production bundle (`npm run build`), and executes Vitest (`npm run test -- --passWithNoTests`).
+- **Backend (`backend/`)**: Installs dependencies (`npm ci`), verifies TypeScript types (`npm run typecheck`), and compiles the Express API (`npm run build`).
 
 ---
 
