@@ -66,7 +66,7 @@ export function readLrtLines(): LrtLineInfo[] {
     return [...LRT_LINES];
 }
 
-/** Returns all cached LRT stations ordered by station code (S01 -> S20). */
+/** Returns all cached LRT stations ordered by station code (A01, S02 -> S31). */
 export function readLrtStations(): LrtStation[] {
     return [...stationsCache].sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -76,8 +76,8 @@ export function readStationsByLine(line?: LrtLineSegment | "all"): LrtStation[] 
     const all = readLrtStations();
     if (!line || line === "all") return all;
     if (line === "cross_channel") {
-        // Include Macallum (S18) as the interchange origin plus Penang Sentral (S20)
-        return all.filter((station) => station.line === "cross_channel" || station.code === "S18");
+        // Include Macallum as the interchange origin plus Penang Sentral
+        return all.filter((station) => station.line === "cross_channel" || station.id === "st-macallum");
     }
     return all.filter((station) => station.line === line);
 }

@@ -51,7 +51,7 @@ export default function ConstructionInfoPage() {
     const filteredStations = stations.filter((station) => {
         if (status !== "all" && station.status !== status) return false;
         if (line === "island_mainline" && station.line !== line) return false;
-        if (line === "cross_channel" && station.line !== line && station.code !== "S18") return false;
+        if (line === "cross_channel" && station.line !== line && station.id !== "st-macallum") return false;
         const search = query.trim().toLowerCase();
         return !search || [station.code, station.name, station.area, station.zone, station.landmark]
             .some((value) => value.toLowerCase().includes(search));

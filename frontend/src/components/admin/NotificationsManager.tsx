@@ -252,7 +252,7 @@ export default function NotificationsManager() {
                             <Input
                                 id="announcement-title"
                                 className="mt-1.5"
-                                placeholder="e.g. Weekend lane contraflow near Komtar (S19)"
+                                placeholder="e.g. Weekend lane contraflow near Komtar (S20)"
                                 value={form.title}
                                 onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
                             />
