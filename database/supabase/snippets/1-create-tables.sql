@@ -435,5 +435,5 @@ CREATE TABLE IF NOT EXISTS AUDIT_LOGS (
     CONSTRAINT CK_AUDIT_ACTION CHECK (ACTION IN (
         'sign_in', 'sign_out', 'role_change', 'user_status', 'ticket_status',
         'closure_create', 'closure_status', 'schedule_create', 'schedule_update',
-        'announcement', 'business_notice', 'business_application', 'business_support'))
+        'station_update', 'announcement', 'business_notice', 'business_application', 'business_support'))
 );

@@ -106,6 +106,10 @@ BEGIN
             format('%s work package %s (“%s”).',
                    CASE TG_OP WHEN 'INSERT' THEN 'Created' WHEN 'UPDATE' THEN 'Updated' ELSE 'Deleted' END,
                    V_ROW ->> 'schedule_id', V_ROW ->> 'title'));
+
+    ELSIF TG_TABLE_NAME = 'lrt_stations' THEN
+        PERFORM FN_WRITE_AUDIT('station_update',
+            format('Updated latest works of %s %s (“%s”).', NEW.CODE, NEW.NAME, NEW.CURRENT_PHASE));
     END IF;
 
     RETURN NULL;
@@ -125,6 +129,11 @@ CREATE TRIGGER TR_ANNOUNCEMENTS_AUDIT AFTER INSERT OR UPDATE OR DELETE ON ANNOUN
 DROP TRIGGER IF EXISTS TR_SCHEDULES_AUDIT ON CONSTRUCTION_SCHEDULES;
 CREATE TRIGGER TR_SCHEDULES_AUDIT AFTER INSERT OR UPDATE OR DELETE ON CONSTRUCTION_SCHEDULES
     FOR EACH ROW EXECUTE FUNCTION TF_AUDIT_CONTENT();
+
+DROP TRIGGER IF EXISTS TR_STATIONS_AUDIT ON LRT_STATIONS;
+CREATE TRIGGER TR_STATIONS_AUDIT AFTER UPDATE ON LRT_STATIONS
+    FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*)
+    EXECUTE FUNCTION TF_AUDIT_CONTENT();
 
 -- -----------------------------------------------------------------------------
 -- Every road closure belongs to a schedule, so a schedule that still has one cannot be deleted.

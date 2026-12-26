@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPatch } from "@/lib/api";
 import { distanceInKm } from "@/lib/maps/geo";
 import type { Coordinates } from "@/lib/maps/maps";
 import type { LrtLineInfo, LrtLineSegment, LrtStation } from "@/types/lrt";
@@ -8,10 +8,12 @@ import type { LrtLineInfo, LrtLineSegment, LrtStation } from "@/types/lrt";
 export const LRT_LINES: LrtLineInfo[] = [];
 let stationsCache: LrtStation[] = [];
 let loaded = false;
+let version = 0;
 let loadingPromise: Promise<{ lines: LrtLineInfo[]; stations: LrtStation[] }> | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
+    version += 1;
     listeners.forEach((listener) => listener());
 }
 
@@ -46,14 +48,18 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
     return loadingPromise;
 }
 
+/** Admin: save a station's latest works, then reload so every page shows them. */
+export async function updateStationWorks(
+    id: string,
+    works: Pick<LrtStation, "status" | "currentPhase" | "worksUpdatedOn" | "worksSourceUrl">,
+): Promise<void> {
+    await apiPatch<void>(`/lrt/stations/${encodeURIComponent(id)}`, works);
+    await loadLrtData(true);
+}
+
 /** React hook that keeps consumers updated once LRT data finishes loading. */
 export function useLrtData() {
-    const version = useSyncExternalStore(
-        subscribeLrtData,
-        () => `${LRT_LINES.length}:${stationsCache.length}:${loaded ? 1 : 0}`,
-        () => "0:0:0",
-    );
-    void version;
+    useSyncExternalStore(subscribeLrtData, () => version, () => 0);
     return {
         lines: LRT_LINES,
         stations: stationsCache,

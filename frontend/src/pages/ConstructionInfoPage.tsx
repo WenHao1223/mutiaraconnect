@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, MapPin, Navigation, Search } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, MapPin, Navigation, Pencil, Search } from "lucide-react";
+import { toast } from "sonner";
 import MapsLink from "@/components/custom/MapsLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { scheduleStatusLabels, scheduleStatusTone } from "@/lib/admin/schedule";
 import ClosureNotice from "@/components/construction/ClosureNotice";
 import { useConstructionData } from "@/hooks/use-construction-data";
 import { announcementUrl } from "@/lib/announcementLinks";
+import { useAuth } from "@/lib/auth/auth";
 import { stationRelations } from "@/lib/constructionRelations";
-import { useLrtData } from "@/lib/lrt/stations";
+import { updateStationWorks, useLrtData } from "@/lib/lrt/stations";
 import { formatDate } from "@/lib/tickets/tickets";
 import { PATHS } from "@/routes";
 import type { LrtLineSegment, LrtStation, StationConstructionStatus } from "@/types/lrt";
@@ -204,6 +208,9 @@ export default function ConstructionInfoPage() {
 function StationDetails({ station, headingRef }: { station: LrtStation; headingRef: RefObject<HTMLHeadingElement | null> }) {
     const data = useConstructionData();
     const related = stationRelations(station, data.schedules, data.closures, data.announcements);
+    const { user } = useAuth();
+    const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+    const [editing, setEditing] = useState(false);
     const updateCount = related.schedules.length + related.closures.length + related.announcements.length;
 
     return (
@@ -221,11 +228,16 @@ function StationDetails({ station, headingRef }: { station: LrtStation; headingR
             </header>
             <div className="space-y-6 p-5 sm:p-6">
                 <section aria-label="Latest works" className="rounded-lg bg-muted/50 p-4 text-sm">
-                    <h3 className="font-semibold">Latest works</h3>
-                    <p className="mt-2 leading-relaxed">{station.currentPhase}</p>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                        As of {formatDate(station.worksUpdatedOn)} · <a href={station.worksSourceUrl} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Source: MRT Corp</a>
-                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                        <h3 className="font-semibold">Latest works</h3>
+                        {isAdmin && !editing && <Button variant="outline" size="sm" onClick={() => setEditing(true)}><Pencil className="size-3.5" aria-hidden /> Update</Button>}
+                    </div>
+                    {isAdmin && editing ? <LatestWorksForm station={station} onClose={() => setEditing(false)} /> : <>
+                        <p className="mt-2 leading-relaxed">{station.currentPhase}</p>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                            As of {formatDate(station.worksUpdatedOn)} · <a href={station.worksSourceUrl} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Source: MRT Corp</a>
+                        </p>
+                    </>}
                 </section>
                 <section aria-label="Planned facilities">
                     <h3 className="text-sm font-semibold">Planned facilities</h3>
@@ -271,5 +283,64 @@ function StationDetails({ station, headingRef }: { station: LrtStation; headingR
                 </div>
             </div>
         </article>
+    );
+}
+
+/** Admins only: replace the latest works with a newer published update. */
+function LatestWorksForm({ station, onClose }: { station: LrtStation; onClose: () => void }) {
+    const [form, setForm] = useState({
+        status: station.status,
+        currentPhase: station.currentPhase,
+        worksUpdatedOn: station.worksUpdatedOn,
+        worksSourceUrl: station.worksSourceUrl,
+    });
+    const [saving, setSaving] = useState(false);
+
+    async function submit(event: FormEvent) {
+        event.preventDefault();
+        setSaving(true);
+        try {
+            await updateStationWorks(station.id, form);
+            toast.success("Latest works updated.");
+            onClose();
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update the station.");
+            setSaving(false);
+        }
+    }
+
+    return (
+        <form onSubmit={submit} className="mt-3 space-y-4">
+            <div>
+                <Label htmlFor="works-text">Works, as described by MRT Corp</Label>
+                <Textarea id="works-text" className="mt-1.5 bg-card" rows={2} maxLength={300} required
+                    value={form.currentPhase} onChange={(event) => setForm({ ...form, currentPhase: event.target.value })} />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                    <Label htmlFor="works-status">Station status</Label>
+                    <Select value={form.status} onValueChange={(status) => setForm({ ...form, status: status as StationConstructionStatus })}>
+                        <SelectTrigger id="works-status" className="mt-1.5 bg-card"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                            {(["upcoming", "ongoing", "completed"] as const).map((status) => <SelectItem key={status} value={status}>{scheduleStatusLabels[status]}</SelectItem>)}
+                        </SelectContent>
+                    </Select>
+                </div>
+                <div>
+                    <Label htmlFor="works-date">Date MRT Corp published this</Label>
+                    <Input id="works-date" type="date" className="mt-1.5 bg-card" required
+                        value={form.worksUpdatedOn} onChange={(event) => setForm({ ...form, worksUpdatedOn: event.target.value })} />
+                </div>
+            </div>
+            <div>
+                <Label htmlFor="works-link">Link to the update</Label>
+                <Input id="works-link" type="url" className="mt-1.5 bg-card" required
+                    value={form.worksSourceUrl} onChange={(event) => setForm({ ...form, worksSourceUrl: event.target.value })} />
+            </div>
+            <div className="flex gap-2">
+                <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
+                <Button type="button" variant="outline" size="sm" disabled={saving} onClick={onClose}>Cancel</Button>
+            </div>
+        </form>
     );
 }
