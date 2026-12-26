@@ -82,7 +82,9 @@ type TypeFilter = "all" | Announcement["type"] | "unread" | "pinned";
 export default function AnnouncementsPage() {
     const [params] = useSearchParams();
     const targetId = params.get("announcement") ?? "";
-    return <AnnouncementFeed key={targetId} targetId={targetId} />;
+    const loaded = useConstructionData().announcements.length > 0;
+    // A shared link opens before the announcements arrive, so start the feed again once they do.
+    return <AnnouncementFeed key={`${targetId}-${loaded}`} targetId={targetId} />;
 }
 
 function AnnouncementFeed({ targetId }: { targetId: string }) {
@@ -358,7 +360,7 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
 
             {/* Content Area */}
             <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-                {targetId && targetIndex < 0 && <p role="status" className="rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">This announcement is no longer available. Browse the latest announcements below.</p>}
+                {targetId && items.length > 0 && targetIndex < 0 && <p role="status" className="rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">This announcement is no longer available. Browse the latest announcements below.</p>}
                 {featuredItems.length > 0 && (
                     <AnnouncementHighlights
                         key={featuredItems.map((item) => item.id).join("|")}
