@@ -46,6 +46,7 @@ export interface NewScheduleInput
     startsAt: string;
     endsAt: string;
     status: ScheduleStatus;
+    sourceUrl?: string;
 }
 
 export async function createScheduleItem(
@@ -59,6 +60,7 @@ export async function createScheduleItem(
         startsAt: input.startsAt,
         endsAt: input.endsAt,
         status: input.status,
+        sourceUrl: input.sourceUrl?.trim(),
         stationIds: [...new Set(input.stationIds ?? [])],
         closureIds: [...new Set(input.closureIds ?? [])],
         announcementIds: [...new Set(input.announcementIds ?? [])],
@@ -81,6 +83,7 @@ export async function updateScheduleItem(
         startsAt: patch.startsAt,
         endsAt: patch.endsAt,
         status: patch.status,
+        sourceUrl: patch.sourceUrl?.trim(),
         stationIds: patch.stationIds,
         closureIds: patch.closureIds,
         announcementIds: patch.announcementIds,

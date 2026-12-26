@@ -1,11 +1,10 @@
 -- =============================================================================
 -- 8 STORAGE BUCKETS
---    Module order: 8.3 businesses -> 8.4 tickets & feedback -> 8.5 public content.
+--    Module order: 8.3 businesses -> 8.4 tickets & feedback.
 --    Modules 1 (accounts), 2 (LRT network) and 6 (notifications & audit) have no buckets.
 --
 --    ticket-photos         private  <ticket id>/<file>      reporter + admins
 --    business-documents    private  <user id>/<file>        applicant + admins
---    announcement-letters  public   <announcement id>*.pdf  anyone reads, admins write
 --
 --    The app reads private files through short-lived signed URLs. Files are not database
 --    rows: ticket / application rows hold the paths (TICKET_PHOTOS, APPLICATION_DOCUMENTS).
@@ -17,9 +16,7 @@ VALUES
     ('business-documents', 'business-documents', FALSE, 10485760,
         ARRAY['application/pdf', 'image/jpeg', 'image/png']),
     ('ticket-photos', 'ticket-photos', FALSE, 5242880,
-        ARRAY['image/jpeg', 'image/png', 'image/webp']),
-    ('announcement-letters', 'announcement-letters', TRUE, 10485760,
-        ARRAY['application/pdf'])
+        ARRAY['image/jpeg', 'image/png', 'image/webp'])
 ON CONFLICT (id) DO UPDATE
 SET public = EXCLUDED.public,
     file_size_limit = EXCLUDED.file_size_limit,
@@ -34,10 +31,7 @@ BEGIN
          WHERE schemaname = 'storage' AND tablename = 'objects'
            AND policyname IN ('ticket_photos_read', 'ticket_photos_insert', 'ticket_photos_delete',
                               'business_documents_read', 'business_documents_insert',
-                              'business_documents_delete',
-                              'announcement_letters_read',
-                              'announcement_letters_insert', 'announcement_letters_update',
-                              'announcement_letters_delete')
+                              'business_documents_delete')
     LOOP
         EXECUTE format('DROP POLICY %I ON storage.objects', V_POLICY);
     END LOOP;
@@ -88,25 +82,3 @@ CREATE POLICY ticket_photos_insert ON storage.objects
 CREATE POLICY ticket_photos_delete ON storage.objects
     FOR DELETE TO authenticated
     USING (bucket_id = 'ticket-photos' AND (SELECT FN_HAS_ROLE('{A,S}')));
-
--- -----------------------------------------------------------------------------
--- 8.5 PUBLIC CONTENT: announcement-letters
---    Public bucket (files are reachable by URL), only admins write.
--- -----------------------------------------------------------------------------
--- Storage only deletes files the caller can also select, so admins need this to remove old letters.
-CREATE POLICY announcement_letters_read ON storage.objects
-    FOR SELECT TO authenticated
-    USING (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));
-
-CREATE POLICY announcement_letters_insert ON storage.objects
-    FOR INSERT TO authenticated
-    WITH CHECK (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));
-
-CREATE POLICY announcement_letters_update ON storage.objects
-    FOR UPDATE TO authenticated
-    USING (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')))
-    WITH CHECK (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));
-
-CREATE POLICY announcement_letters_delete ON storage.objects
-    FOR DELETE TO authenticated
-    USING (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));

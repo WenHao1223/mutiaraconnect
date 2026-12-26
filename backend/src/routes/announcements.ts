@@ -1,15 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authDb, requireAuth } from "../middleware/auth.js";
-import { decodeDataUrl, documentUploadLimits } from "../lib/files.js";
-import { HttpError, parseBody, throwIfError } from "../lib/http.js";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { HttpError, parseBody, sourceUrlField, throwIfError } from "../lib/http.js";
 import { mapAnnouncement, type DbAnnouncementFeedRow } from "../mappers.js";
 
 export const announcementsRouter = Router();
 
 const FEED_SELECT =
-    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path, closure_state, read_at, is_read";
+    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, source_url, closure_state, read_at, is_read";
 
 const announcementType = z.enum(["closure", "construction", "general"]);
 
@@ -19,12 +17,13 @@ const publishSchema = z.object({
     type: announcementType,
     area: z.string().trim().max(120).optional(),
     pinned: z.boolean().optional(),
+    sourceUrl: sourceUrlField.optional(),
     sourceClosureId: z.string().trim().min(1).max(100).optional(),
     actor: z.string().trim().max(120).optional(),
 });
 
 const pinSchema = z.object({ pinned: z.boolean() });
-const letterSchema = z.object({ dataUrl: z.string().min(1) });
+const sourceSchema = z.object({ sourceUrl: sourceUrlField });
 const readSchema = z.object({ announcementId: z.string().min(1).max(100) });
 const readAllSchema = z.object({ ids: z.array(z.string().min(1).max(100)).max(1000).optional() });
 const syncClosureSchema = z.object({
@@ -78,9 +77,10 @@ announcementsRouter.post("/", async (req, res) => {
             pinned: Boolean(input.pinned),
             created_by_label: input.actor || "",
             source_closure_id: input.sourceClosureId ?? null,
+            source_url: input.sourceUrl || null,
         })
         .select(
-            "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path",
+            "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, source_url",
         )
         .single();
     throwIfError(error, "Could not publish announcement.");
@@ -99,50 +99,26 @@ announcementsRouter.patch("/:id/pin", async (req, res) => {
     res.status(204).end();
 });
 
-/** Point an announcement at a new letter (null = none), then delete the PDF it used before. */
-async function setLetter(db: SupabaseClient, id: string, path: string | null) {
-    const { data, error } = await db.from("announcements").select("letter_path").eq("announcement_id", id).maybeSingle();
-    throwIfError(error, "Could not load announcement.");
-    if (!data) throw new HttpError(404, "This announcement no longer exists.", "NOT_FOUND");
-    const { error: updateError } = await db.from("announcements").update({ letter_path: path }).eq("announcement_id", id);
-    throwIfError(updateError, "Could not update the official letter.");
-    if (data.letter_path) await db.storage.from("announcement-letters").remove([data.letter_path]);
-}
-
-/** POST /api/announcements/:id/letter — add or replace the official letter PDF. */
-announcementsRouter.post("/:id/letter", async (req, res) => {
-    const { db } = requireAuth(req);
-    const { dataUrl } = parseBody(letterSchema, req.body);
-    const file = decodeDataUrl(dataUrl, ["application/pdf"], documentUploadLimits().maxBytes, "The letter");
-    // A new name each time, so browsers never show a cached copy of the old letter.
-    const path = `${req.params.id}-${Date.now()}.pdf`;
-    const { error } = await db.storage.from("announcement-letters").upload(path, file.buffer, { contentType: file.mime });
-    if (error) {
-        console.error("[announcement-letter-upload]", error);
-        throw new HttpError(400, "Could not upload the letter.", "UPLOAD_FAILED");
-    }
-    try {
-        await setLetter(db, req.params.id, path);
-    } catch (failure) {
-        await db.storage.from("announcement-letters").remove([path]);
-        throw failure;
-    }
+/** PATCH /api/announcements/:id/source — set, change or clear (blank) the link to MRT Corp's notice. */
+announcementsRouter.patch("/:id/source", async (req, res) => {
+    const auth = requireAuth(req);
+    const body = parseBody(sourceSchema, req.body);
+    const { data, error } = await auth.db
+        .from("announcements")
+        .update({ source_url: body.sourceUrl || null })
+        .eq("announcement_id", req.params.id)
+        .select("announcement_id")
+        .maybeSingle();
+    throwIfError(error, "Could not update the link.");
+    if (!data) throw new HttpError(404, "Announcement not found, or you cannot edit it.", "NOT_FOUND");
     res.status(204).end();
 });
 
-/** DELETE /api/announcements/:id/letter — remove the official letter. */
-announcementsRouter.delete("/:id/letter", async (req, res) => {
-    await setLetter(requireAuth(req).db, req.params.id, null);
-    res.status(204).end();
-});
-
-/** DELETE /api/announcements/:id — delete a notice and its letter; database cascades related links. */
+/** DELETE /api/announcements/:id — delete a notice; database cascades related links. */
 announcementsRouter.delete("/:id", async (req, res) => {
     const auth = requireAuth(req);
-    const { data, error } = await auth.db
-        .from("announcements").delete().eq("announcement_id", req.params.id).select("letter_path").maybeSingle();
+    const { error } = await auth.db.from("announcements").delete().eq("announcement_id", req.params.id);
     throwIfError(error, "Could not delete announcement.");
-    if (data?.letter_path) await auth.db.storage.from("announcement-letters").remove([data.letter_path]);
     res.status(204).end();
 });
 

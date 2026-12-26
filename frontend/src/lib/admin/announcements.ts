@@ -1,6 +1,6 @@
 import { readClosureRecords } from "@/lib/admin/closureRecords";
 import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
-import { apiDelete, apiGet, apiPatch, apiPost, fileToDataUrl } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { closureAnnouncementFields } from "@/lib/road/closureAnnouncement";
 import { supabase } from "@/lib/supabase";
 import type { Announcement } from "@/types/announcement";
@@ -86,6 +86,7 @@ export interface NewAnnouncementInput {
     type: Announcement["type"];
     area?: string;
     pinned?: boolean;
+    sourceUrl?: string;
     sourceClosureId?: string;
 }
 
@@ -104,6 +105,7 @@ export async function publishAnnouncement(
         type: input.type,
         area: input.area?.trim() || undefined,
         pinned: Boolean(input.pinned),
+        sourceUrl: input.sourceUrl?.trim() || undefined,
         sourceClosureId: input.sourceClosureId,
         actor: _actor?.trim() || undefined,
     });
@@ -119,11 +121,9 @@ export async function toggleAnnouncementPin(id: string): Promise<void> {
     await loadAnnouncements();
 }
 
-/** Add or replace the official letter PDF, or remove it when no file is given. */
-export async function saveAnnouncementLetter(id: string, file?: File): Promise<void> {
-    const path = `/announcements/${encodeURIComponent(id)}/letter`;
-    if (file) await apiPost<void>(path, { dataUrl: await fileToDataUrl(file) });
-    else await apiDelete(path);
+/** Set, change or clear (blank) the link to MRT Corp's notice. */
+export async function saveAnnouncementSource(id: string, sourceUrl: string): Promise<void> {
+    await apiPatch<void>(`/announcements/${encodeURIComponent(id)}/source`, { sourceUrl: sourceUrl.trim() });
     await loadAnnouncements();
 }
 

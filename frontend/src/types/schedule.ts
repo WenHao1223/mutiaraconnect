@@ -18,6 +18,8 @@ export interface ConstructionSchedule {
     closureIds?: string[];
     /** Related announcement IDs. */
     announcementIds?: string[];
+    /** Link to the MRT Corp notice this comes from. */
+    sourceUrl?: string;
     updatedBy: string;
     updatedAt: string;
 }

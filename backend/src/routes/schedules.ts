@@ -2,13 +2,13 @@ import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { authDb, requireAuth } from "../middleware/auth.js";
-import { HttpError, parseBody, throwIfError } from "../lib/http.js";
+import { HttpError, parseBody, sourceUrlField, throwIfError } from "../lib/http.js";
 import { mapSchedule, type DbScheduleDetailRow } from "../mappers.js";
 
 export const schedulesRouter = Router();
 
 const SCHEDULE_SELECT =
-    "schedule_id, title, description, area, starts_at, ends_at, status, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
+    "schedule_id, title, description, area, starts_at, ends_at, status, source_url, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
 
 const idList = z.array(z.string().min(1).max(100)).max(500).optional();
 
@@ -19,6 +19,7 @@ const scheduleFields = {
     startsAt: z.string().min(1),
     endsAt: z.string().min(1),
     status: z.enum(["upcoming", "ongoing", "completed"]),
+    sourceUrl: sourceUrlField.optional(),
 };
 
 const createSchema = z.object({
@@ -36,6 +37,7 @@ const updateSchema = z.object({
     startsAt: scheduleFields.startsAt.optional(),
     endsAt: scheduleFields.endsAt.optional(),
     status: scheduleFields.status.optional(),
+    sourceUrl: scheduleFields.sourceUrl,
     stationIds: idList,
     closureIds: idList,
     announcementIds: idList,
@@ -192,6 +194,7 @@ schedulesRouter.post("/", async (req, res) => {
             starts_at: input.startsAt,
             ends_at: input.endsAt,
             status: input.status,
+            source_url: input.sourceUrl || null,
             updated_by_label: input.actor || "",
         })
         .select("schedule_id")
@@ -232,6 +235,7 @@ schedulesRouter.patch("/:id", async (req, res) => {
     if (input.startsAt !== undefined) updatePayload.starts_at = input.startsAt;
     if (input.endsAt !== undefined) updatePayload.ends_at = input.endsAt;
     if (input.status !== undefined) updatePayload.status = input.status;
+    if (input.sourceUrl !== undefined) updatePayload.source_url = input.sourceUrl || null;
 
     const { error } = await db.from("construction_schedules").update(updatePayload).eq("schedule_id", scheduleId);
     throwIfError(error, "Could not update construction schedule.");

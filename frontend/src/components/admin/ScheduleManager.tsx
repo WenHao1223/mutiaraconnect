@@ -36,6 +36,7 @@ const emptyForm: ScheduleForm = {
     startsAt: "",
     endsAt: "",
     status: "upcoming",
+    sourceUrl: "",
     stationIds: [],
     closureIds: [],
     announcementIds: [],
@@ -174,6 +175,7 @@ export default function ScheduleManager() {
             startsAt: toLocalInput(item.startsAt),
             endsAt: toLocalInput(item.endsAt),
             status: item.status,
+            sourceUrl: item.sourceUrl ?? "",
             stationIds: [...new Set(item.stationIds ?? [])],
             closureIds: [...new Set(item.closureIds ?? [])],
             announcementIds: [...new Set(item.announcementIds ?? [])],
@@ -238,6 +240,7 @@ export default function ScheduleManager() {
             endsAt: existing && form.endsAt === toLocalInput(existing.endsAt)
                 ? existing.endsAt : toIso(form.endsAt),
             status: form.status === "completed" ? "completed" : "upcoming",
+            sourceUrl: form.sourceUrl.trim(),
             stationIds: [...new Set(form.stationIds)],
             closureIds: [...new Set(form.closureIds)],
             announcementIds: [...new Set(selectedAnnouncementIds)],
@@ -301,6 +304,11 @@ export default function ScheduleManager() {
                                 <Textarea id="schedule-description" className="mt-1.5" rows={3}
                                     value={form.description}
                                     onChange={(event) => set({ description: event.target.value })} />
+                            </div>
+                            <div>
+                                <Label htmlFor="schedule-source">Link to MRT Corp's notice (optional)</Label>
+                                <Input id="schedule-source" type="url" className="mt-1.5" placeholder="https://www.mymrt.com.my/…"
+                                    value={form.sourceUrl} onChange={(event) => set({ sourceUrl: event.target.value })} />
                             </div>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="min-w-0">

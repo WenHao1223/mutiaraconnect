@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, Calendar, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, HardHat, MapPin, Megaphone, Pin, Search, TrainFront, TriangleAlert } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Calendar, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, ExternalLink, HardHat, MapPin, Megaphone, Pin, Search, TrainFront, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -216,6 +216,10 @@ function WorkUpdate({ item, stations, announcements, closures }: { item: Constru
                         <MapPin className="size-3.5" aria-hidden />{item.area}</span>}</div>
                 <h3 className="mt-3 text-base font-semibold leading-snug sm:text-lg">{item.title}</h3>
                 <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{item.description}</p>
+                {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer"
+                    className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
+                    View MRT Corp notice<ExternalLink className="size-3.5" aria-hidden />
+                    <span className="sr-only">(opens in a new tab)</span></a>}
                 <dl className="mt-4 grid grid-cols-2 gap-4 rounded-lg bg-muted/60 p-3 text-sm">
                     <div>
                         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">

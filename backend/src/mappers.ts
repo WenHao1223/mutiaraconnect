@@ -108,12 +108,6 @@ export function relativeTime(iso?: string | null): string {
     return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-export function announcementLetterUrl(letterPath?: string | null): string | undefined {
-    if (!letterPath) return undefined;
-    const encoded = letterPath.split("/").map(encodeURIComponent).join("/");
-    return `${config.supabaseUrl}/storage/v1/object/public/announcement-letters/${encoded}`;
-}
-
 // -----------------------------------------------------------------------------
 // LRT
 // -----------------------------------------------------------------------------
@@ -271,7 +265,7 @@ export interface DbAnnouncementFeedRow {
     updated_at: string | null;
     created_by_label: string;
     source_closure_id: string | null;
-    letter_path: string | null;
+    source_url: string | null;
     closure_state?: string | null;
     read_at?: string | null;
     is_read?: boolean | null;
@@ -291,7 +285,7 @@ export function mapAnnouncement(row: DbAnnouncementFeedRow): Announcement {
         createdBy: row.created_by_label,
         sourceClosureId: row.source_closure_id ?? undefined,
         closureState: (row.closure_state ?? undefined) as string | undefined,
-        letterUrl: announcementLetterUrl(row.letter_path),
+        sourceUrl: row.source_url ?? undefined,
         readAt: row.read_at ?? undefined,
     };
 }
@@ -304,6 +298,7 @@ export interface DbScheduleDetailRow {
     starts_at: string;
     ends_at: string;
     status: string;
+    source_url: string | null;
     updated_by_label: string;
     updated_at: string;
     station_ids: string[] | null;
@@ -323,6 +318,7 @@ export function mapSchedule(row: DbScheduleDetailRow): ConstructionSchedule {
         stationIds: [...new Set(row.station_ids ?? [])],
         closureIds: [...new Set(row.closure_ids ?? [])],
         announcementIds: [...new Set(row.announcement_ids ?? [])],
+        sourceUrl: row.source_url ?? undefined,
         updatedBy: row.updated_by_label,
         updatedAt: row.updated_at,
     };

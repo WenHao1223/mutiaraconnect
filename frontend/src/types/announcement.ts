@@ -21,8 +21,8 @@ export interface Announcement {
     closureState?: TimeState;
     /** Last explicit change to the generated advisory; publication time is preserved. */
     updatedAt?: string;
-    /** URL of the formal letter PDF. Resolved when read from data/letter-<id>.pdf; never set in the seed. */
-    letterUrl?: string;
+    /** Link to the MRT Corp notice or web page this comes from. */
+    sourceUrl?: string;
     /** ISO 8601 timestamp a signed-in user marked it read (ANNOUNCEMENT_READS.READ_AT). */
     readAt?: string;
 }

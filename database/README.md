@@ -146,27 +146,23 @@ node run-snippets.js local --only 6,7
 ```bash
 cd database/scripts
 npm install
-cp .env.example .env   # fill in LOCAL_DB_URL and LOCAL_SERVICE_ROLE_KEY
+cp .env.example .env   # fill in LOCAL_DB_URL
 npm run db:local
-npm run upload:letters:local
 ```
 
 `run-snippets.js` creates all tables, RLS policies, seed data, and storage buckets (`8-storage.sql`).
-`upload-letters.js` must be run separately afterwards — SQL cannot upload files. It sends each PDF
-from `frontend/src/data/letters` to the `announcement-letters` bucket using the service-role key.
-Get `LOCAL_SERVICE_ROLE_KEY` from `supabase status`. See [`scripts/README.md`](scripts/README.md).
+See [`scripts/README.md`](scripts/README.md).
 
 ## Remote setup (first time)
 
-Requires the Supabase CLI logged in (`supabase login`) and `PROD_PROJECT_REF` + `PROD_SERVICE_ROLE_KEY`
+Requires the Supabase CLI logged in (`supabase login`) and `PROD_PROJECT_REF`
 filled in `scripts/.env`.
 
 ```bash
 cd database/scripts
 npm install
-cp .env.example .env   # fill in PROD_PROJECT_REF and PROD_SERVICE_ROLE_KEY
+cp .env.example .env   # fill in PROD_PROJECT_REF
 npm run db:prod -- --no-seed   # apply full schema; omit --no-seed to include demo accounts
-npm run upload:letters:prod
 ```
 
 The prod run asks you to type the project ref as confirmation before executing any destructive file.
@@ -193,7 +189,6 @@ run the full rebuild:
 
 ```bash
 npm run db:prod -- --reset          # drops public schema, recreates everything
-npm run upload:letters:prod         # re-upload letters after bucket is recreated
 ```
 
 ## Deploying Edge Functions

@@ -228,7 +228,7 @@ and form components, and role-specific dashboards.
 | Home | Hero, quick links to construction/road access/support, latest announcements, role-aware sign-in prompt |
 | Map / Road & Access | Full-width map, closure markers and status filters, shop markers, route/access panel |
 | Support tickets | Ticket form with category/location/description/map pin/photo, public ticket tracking panel |
-| Announcements | Filterable announcement cards, read state, letter PDF link |
+| Announcements | Filterable announcement cards, read state, link to MRT Corp's notice |
 | Login / Register | Email/password form, MyDigital ID button, validation messages, link to register |
 | Profile | Account details, password change, ticket history, notifications, business application entry |
 | Business dashboard | Premises summary, support request form, application/premise status |
@@ -249,7 +249,7 @@ flowchart LR
     SupaAPI["Supabase API<br/>PostgREST + Storage API"]
     Edge["Supabase Edge Functions<br/>mydigitalid-auth, manage-users"]
     DB[("PostgreSQL<br/>20 tables + RLS + RPCs + views")]
-    Storage[("Supabase Storage<br/>ticket-photos, business-documents,<br/>announcement-letters")]
+    Storage[("Supabase Storage<br/>ticket-photos, business-documents")]
     MyID["MyDigital ID / Keycloak OIDC<br/>(external identity provider)"]
     Maps["Google Maps + OpenRouteService<br/>(browser API calls)"]
 
@@ -324,7 +324,7 @@ convert database rows to camelCase domain DTOs.
 │  │  ├─ index.ts            Express app, CORS allow-list, rate limit, route mounting
 │  │  ├─ config.ts           SUPABASE_URL, SUPABASE_ANON_KEY, PORT, FRONTEND_ORIGIN
 │  │  ├─ domain.ts           Public camelCase DTO types
-│  │  ├─ mappers.ts          Database row → DTO mapping and letter URL resolution
+│  │  ├─ mappers.ts          Database row → DTO mapping
 │  │  ├─ middleware/         JWT verification/auth context, in-memory rate limiting
 │  │  ├─ lib/                Supabase clients, file validation, signed URLs, Edge Function calls, errors
 │  │  └─ routes/             lrt, announcements, closures, schedules, tickets, business, account, admin, auth
@@ -897,9 +897,7 @@ VALUES
     ('business-documents', 'business-documents', FALSE, 10485760,
         ARRAY['application/pdf', 'image/jpeg', 'image/png']),
     ('ticket-photos', 'ticket-photos', FALSE, 5242880,
-        ARRAY['image/jpeg', 'image/png', 'image/webp']),
-    ('announcement-letters', 'announcement-letters', TRUE, 10485760,
-        ARRAY['application/pdf']);
+        ARRAY['image/jpeg', 'image/png', 'image/webp']);
 
 CREATE POLICY ticket_photos_read ON storage.objects
     FOR SELECT TO authenticated
