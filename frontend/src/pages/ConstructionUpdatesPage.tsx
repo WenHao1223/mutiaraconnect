@@ -208,6 +208,8 @@ function WorkUpdate({ item, stations, announcements, closures }: { item: Constru
     const relatedStations = stations.filter((station) => item.stationIds?.includes(station.id));
     const relatedNotices = announcements.filter((notice) => item.announcementIds?.includes(notice.id));
     const relatedClosures = closures.filter((closure) => item.closureIds?.includes(closure.id));
+    // A closure shown above already links to its own announcement, so it is not listed again.
+    const otherNotices = relatedNotices.filter((notice) => !relatedClosures.some((closure) => closure.id === notice.sourceClosureId));
     return (
         <article className={`overflow-hidden rounded-xl border border-l-4 bg-card ${item.status === "delayed" ? "border-l-destructive" : item.status === "ongoing" ? "border-l-hazard" : item.status === "upcoming" ? "border-l-info" : "border-l-success"}`}>
             <div className="p-5 sm:p-6">
@@ -256,8 +258,8 @@ function WorkUpdate({ item, stations, announcements, closures }: { item: Constru
                             <span className="text-xs text-muted-foreground">{station.code}</span>{station.name}<ArrowUpRight className="size-3.5" aria-hidden />
                         </Link>) : <Link to={item.area ? `${PATHS.constructionInfo}?area=${encodeURIComponent(item.area)}` : PATHS.constructionInfo} className="text-sm font-medium text-primary hover:underline">Explore station construction →</Link>}</div>
                     </div>
-                    {relatedNotices.length > 0 && <div className="space-y-3">
-                        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Related notices</h4>{relatedNotices.map((notice) => <div key={notice.id} className="border-l-2 border-hazard pl-3">
+                    {otherNotices.length > 0 && <div className="space-y-3">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Related notices</h4>{otherNotices.map((notice) => <div key={notice.id} className="border-l-2 border-hazard pl-3">
                             <Link to={announcementUrl(notice.id)} className="text-sm font-medium text-primary hover:underline">{notice.title}</Link>
                             <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{notice.body}</p>
                         </div>)}</div>}
