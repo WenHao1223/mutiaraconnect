@@ -3,21 +3,19 @@
 --    Run order: 1 -> 2 -> 3.0..3.6 -> 4.0..4.6 -> 5.0..5.6 -> (6 to empty the database) -> 7 -> 8
 --    Sections follow the six modules: 7.1 accounts -> 7.6 notifications & audit.
 --
---    Story (Penang time). "Now" is the week of 19 Oct 2026.
+--    Story (Penang time). Tickets and closures are set around the week of 19 Oct 2026.
 --      4 demo accounts, one per role (see ../../demo-accounts.md).
 --      The full Mutiara Line network: 2 lines, 22 stations (A01 Silicon Island .. S31 Penang Sentral).
---      The same data the frontend used as mocks (frontend/src/data/*.json):
---        6 announcements (AN-101..AN-106), each with a formal letter PDF
+--      Demo records:
+--        7 announcements (AN-201..AN-207), summarised from MRT Corp publications
 --        9 road closures / access notices (RC-10xx, AN-10xx)
---        6 construction work packages (CS-290..CS-306)
+--        22 construction work packages from MRT Corp notices (CS-<notice number>), plus sample CS-302
 --        15 tickets with their progress history (FB-2005..FB-2046)
 --        10 business premises (1 owned by the business demo account, 9 directory shops)
 --        27 notifications
 --
---    This is the demo dataset used by the app, so ids match the mocks exactly. The
---    formal letters are in frontend/src/data/letters/letter-AN-10N.pdf and are uploaded
---    to the "announcement-letters" bucket as AN-10N.pdf by database/scripts/upload-letters.js
---    (bucket and policies: 8-storage.sql).
+--    This is the demo dataset used by the app. No announcement has a formal letter here;
+--    admins can add one in the app (bucket and policies: 8-storage.sql).
 --
 --    Logins: see demo-accounts.md. Password for every account: Mutiara@12345
 -- =============================================================================
@@ -350,7 +348,7 @@ INSERT INTO FEEDBACK (FEEDBACK_ID, CATEGORY, MESSAGE, SUBMITTED_BY, SUBMITTED_AT
 
 -- -----------------------------------------------------------------------------
 -- 7.5 CLOSURES, ANNOUNCEMENTS, WORK PACKAGES
---    data/closures.json, data/announcements.json, data/construction-schedule.json
+--    Closures come from data/closures.json; announcements and work packages from MRT Corp.
 --    Only the closure rows carry PATH/HOURS; access notices are info for nearby businesses.
 -- -----------------------------------------------------------------------------
 INSERT INTO ROAD_CLOSURES (CLOSURE_ID, KIND, TITLE, ROAD, AREA, REASON, ALTERNATIVE, PEDESTRIAN, EXTENT, HOURS_FROM, HOURS_TO,
@@ -417,69 +415,177 @@ INSERT INTO ROAD_CLOSURES (CLOSURE_ID, KIND, TITLE, ROAD, AREA, REASON, ALTERNAT
      5.414, 100.331, TIMESTAMPTZ '2026-10-01 08:00+08', TIMESTAMPTZ '2026-12-15 23:59+08', 'active',
      pg_temp.UID(3), 'DEMO ADMIN', TIMESTAMPTZ '2026-10-01 08:00+08');
 
-INSERT INTO ANNOUNCEMENTS (ANNOUNCEMENT_ID, TITLE, BODY, TYPE, AREA, PINNED, PUBLISHED_AT, CREATED_BY, CREATED_BY_LABEL, LETTER_PATH) VALUES
-    ('AN-101', 'Weekend Lane Contraction Along Jalan Magazine & Komtar',
-     $txt$Two-lane contraflow will be in effect near Komtar Interchange (S20) from Saturday 10:00 PM to Monday 5:00 AM to facilitate diaphragm wall cage lowering and concrete pouring.$txt$,
-     'closure', 'Komtar', TRUE, TIMESTAMPTZ '2026-10-17 06:00+08', pg_temp.UID(3), 'MRT Corp Corridor Control', 'AN-101.pdf'),
-    ('AN-102', 'Night Viaduct Segment Launching at Bayan Lepas FIZ',
-     $txt$Precast box girder segment launching using overhead gantry cranes will take place along Jalan Sultan Azlan Shah between FIZ North (S06) and Jalan Tengah (S07) from 11:00 PM to 5:00 AM. The work is scheduled overnight to limit disruption during peak travel periods, but road users on this stretch should expect slower traffic during these hours. Nearby residents and business premises may notice machinery noise and work lighting overnight, and lighting will be directed towards the work zone where practicable. For safety, please stay clear of the marked work zone, do not stop beneath the launching area, and follow all signboards and instructions from site personnel. Any concerns can be reported through the MutiaraConnect Support page.$txt$,
-     'construction', 'Bayan Lepas', TRUE, TIMESTAMPTZ '2026-10-17 03:00+08', pg_temp.UID(3), 'SRS Consortium Engineering', 'AN-102.pdf'),
-    ('AN-103', 'Geotechnical & Marine Barge Survey in Penang Strait',
-     $txt$Marine borehole investigation barges are operating along the Cross-Channel Link alignment between Macallum (S19) and Penang Sentral (S31). Ferry operations remain unaffected.$txt$,
-     'construction', 'Butterworth', FALSE, TIMESTAMPTZ '2026-10-16 10:30+08', pg_temp.UID(3), 'Marine Works Package Team', 'AN-103.pdf'),
-    ('AN-104', 'Covered Pedestrian Walkway Realigned at USM & Sungai Dua',
-     $txt$A new barrier-free covered walkway with solar lighting and tactile paving has opened outside USM main gate near Station S13 (Jalan Universiti) to maintain safe student and resident access.$txt$,
-     'general', 'Gelugor', FALSE, TIMESTAMPTZ '2026-10-15 09:15+08', pg_temp.UID(3), 'Community Liaison Unit', 'AN-104.pdf'),
-    ('AN-105', 'Utility Relocation Completed Ahead of Schedule at Macallum',
-     $txt$High-voltage cable and water main diversion works along Gat Lebuh Macallum (Station S19) have been completed. Road surface reinstatement and permanent line markings are now open to traffic.$txt$,
-     'construction', 'Macallum', FALSE, TIMESTAMPTZ '2026-10-14 14:20+08', pg_temp.UID(3), 'MRT Corp Corridor Control', 'AN-105.pdf'),
-    ('AN-106', 'Public Feedback & Business Premise Support Portal Open',
-     $txt$Residents and shop owners along the 29.5 km Mutiara Line corridor can submit noise, dust, or access reports online and request temporary business signage support.$txt$,
-     'general', 'George Town', FALSE, TIMESTAMPTZ '2026-10-13 11:00+08', pg_temp.UID(3), 'MutiaraConnect Admin', 'AN-106.pdf');
+-- Real announcements and work packages: our own summaries of MRT Corp notices, progress updates
+-- and media releases (each names its source). CS-<number> is the notice number, TA0<number>.
+-- The station for each notice is our match from the road and landmarks it names.
+INSERT INTO ANNOUNCEMENTS (ANNOUNCEMENT_ID, TITLE, BODY, TYPE, AREA, PINNED, PUBLISHED_AT, CREATED_BY, CREATED_BY_LABEL) VALUES
+    ('AN-201', 'Night lane closures on Jalan Sultan Azlan Shah, Bayan Lepas',
+     $txt$Left lanes near B. Braun, Bosch and OSRAM close in stages from 28 December 2026 to 31 January 2027, 10 pm to 5 am, for utility relocation. Other lanes stay open.
+
+Source: MRT Corp notice TA01847.$txt$,
+     'closure', 'Bayan Lepas', TRUE, TIMESTAMPTZ '2026-12-26 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-202', 'Night lane closure on Jalan Magazine, Komtar',
+     $txt$The left lane towards Komtar closes at times from 21 December 2026 to 20 March 2027, 10 pm to 5 am, for utility relocation. Other lanes stay open.
+
+Source: MRT Corp notice TA01833.$txt$,
+     'closure', 'Komtar', TRUE, TIMESTAMPTZ '2026-12-18 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-203', 'Lane diversion in front of the USM field',
+     $txt$The three lanes towards Komtar are diverted day and night from 12 December 2026 to 30 July 2027 for bored piling and permanent structure works.
+
+Source: MRT Corp notice TA01836.$txt$,
+     'closure', 'Gelugor', FALSE, TIMESTAMPTZ '2026-12-10 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-204', 'November progress update for the island stations',
+     $txt$Station bored piling is complete at Sungai Tiram, Sungai Dua, Penang Waterfront and Komtar. Piling, road and utility works continue at other stations.
+
+Source: MRT Corp progress update, 16 November 2026.$txt$,
+     'construction', 'George Town', FALSE, TIMESTAMPTZ '2026-11-16 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-205', 'Contract awarded for the link to Penang Sentral',
+     $txt$MRT Corp awarded the RM2.69 billion contract for the cross-sea link to the CCCC-TRC-UFUK joint venture. Komtar to Penang Sentral is expected to take about eight minutes.
+
+Source: MRT Corp media release, 5 November 2026.$txt$,
+     'general', 'Penang Sentral', FALSE, TIMESTAMPTZ '2026-11-05 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-206', 'Works active in 14 of 19 construction sections',
+     $txt$MRT Corp reported 45 pile caps and 32 pier columns built between Silicon Island and Komtar.
+
+Source: MRT Corp media release, 5 August 2026.$txt$,
+     'construction', 'George Town', FALSE, TIMESTAMPTZ '2026-08-05 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin'),
+    ('AN-207', 'Public inspection of the extension to Penang Sentral',
+     $txt$The public could view the revised plan and give feedback from 24 February to 24 May 2026. The plan added Penang Sentral and a provisional station at Bagan Luar.
+
+Source: MRT Corp media release, 21 February 2026.$txt$,
+     'general', 'Penang Sentral', FALSE, TIMESTAMPTZ '2026-02-21 09:00+08', pg_temp.UID(3), 'MutiaraConnect Admin');
 
 INSERT INTO CONSTRUCTION_SCHEDULES (SCHEDULE_ID, TITLE, DESCRIPTION, AREA, STARTS_AT, ENDS_AT, STATUS, UPDATED_BY, UPDATED_BY_LABEL, UPDATED_AT) VALUES
-    ('CS-301', 'Komtar station diaphragm walls & foundation piling',
-     'Diaphragm wall construction, bored piling, and ground anchors around the elevated interchange box near Komtar Bus Terminal.',
-     'Komtar', TIMESTAMPTZ '2026-10-01 08:00+08', TIMESTAMPTZ '2026-12-15 18:00+08', 'ongoing',
-     pg_temp.UID(3), 'MRT Corp Corridor Control', TIMESTAMPTZ '2026-10-16 10:00+08'),
+    ('CS-1778', 'Utility works on Jalan Permatang Damar Laut',
+     'Utility detection and relocation. The left lane closes in stages between Sendok Cafe and Masjid Jamek Kampung Binjai, and between Bayan Emas Apartment and M Summit Inovasi. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01778.',
+     'Permatang Damar Laut', TIMESTAMPTZ '2026-10-08 22:00+08', TIMESTAMPTZ '2026-12-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-01 09:00+08'),
+    ('CS-1745', 'Pier construction near Penang International Airport',
+     'Bored piling and pier construction in the road median. Lanes towards Teluk Kumbar are diverted on Jalan Sultan Azlan Shah, up to the airport taxi and limousine junction. Work runs 24 hours a day. Source: MRT Corp notice TA01745.',
+     'Bayan Lepas', TIMESTAMPTZ '2026-09-12 00:00+08', TIMESTAMPTZ '2027-07-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-09-10 09:00+08'),
+    ('CS-1777', 'Utility works on Jalan Sultan Azlan Shah, Sungai Tiram',
+     'Utility detection and relocation. The left lane closes in stages near the Jalan Mayang Pasir junction, and between Bayan Indah Police Quarters and Sunway Prima. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01777.',
+     'Bayan Lepas', TIMESTAMPTZ '2026-10-10 22:00+08', TIMESTAMPTZ '2026-12-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-08 09:00+08'),
+    ('CS-1847', 'Utility relocation in the Bayan Lepas industrial zone',
+     'Utility relocation on Jalan Sultan Azlan Shah. The left lane closes in stages near B. Braun, Robert Bosch, OSRAM and Cortex Robotic. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01847.',
+     'Bayan Lepas', TIMESTAMPTZ '2026-12-28 22:00+08', TIMESTAMPTZ '2027-01-31 23:59+08', 'upcoming',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-26 09:00+08'),
+    ('CS-1774', 'Utility detection near the Snake Temple',
+     'Preliminary utility works on Jalan Sultan Azlan Shah between Jalan Tengah Apartment and the Snake Temple. Lanes close in stages in both directions. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01774.',
+     'Bayan Lepas', TIMESTAMPTZ '2026-10-09 22:00+08', TIMESTAMPTZ '2026-12-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-07 09:00+08'),
+    ('CS-1792', 'Road widening on Jalan Tengah',
+     'Tree cutting, drainage relocation and road widening. Lanes close at times in both directions near the Persiaran Mahsuri junction. Work hours: 9 am to 4 pm. Source: MRT Corp notice TA01792.',
+     'Bayan Baru', TIMESTAMPTZ '2026-10-12 09:00+08', TIMESTAMPTZ '2026-12-31 16:00+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-10 09:00+08'),
+    ('CS-1818', 'Bored piling on Jalan Tun Dr Awang near SPICE',
+     'Bored piling and permanent structure works. Lanes are diverted between Sri Relau Complex and Min Sin School, and between Amari SPICE Hotel and the SPICE Aquatic Centre. Work runs 24 hours a day. Source: MRT Corp notice TA01818.',
+     'Bayan Baru', TIMESTAMPTZ '2026-11-21 00:00+08', TIMESTAMPTZ '2027-06-30 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-11-19 09:00+08'),
+    ('CS-1809', 'Road widening from Sunway Tunas to SPICE Aquatic Centre',
+     'Road widening on Jalan Tun Dr Awang. Lanes close at times, including at the Jalan Mahsuri traffic lights. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01809.',
+     'Bayan Baru', TIMESTAMPTZ '2026-11-05 22:00+08', TIMESTAMPTZ '2026-12-30 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-11-03 09:00+08'),
+    ('CS-1801', 'Drainage and road widening from PICC to SMK Sungai Nibong',
+     'Drainage and road widening on Jalan Kampung Relau and Jalan Tun Dr Awang. The left lane closed at times near PICC, Petron Bukit Jambul and SMK Sungai Nibong. Work hours: 9 am to 4 pm. Source: MRT Corp notice TA01801.',
+     'Bukit Jambul', TIMESTAMPTZ '2026-10-23 09:00+08', TIMESTAMPTZ '2026-12-24 16:00+08', 'completed',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-21 09:00+08'),
+    ('CS-1814', 'Drainage and road widening from Tapak Pesta to Batu Uban',
+     'Drainage relocation and road widening on Jalan Sultan Azlan Shah. The left lane towards Komtar closes at times between Tapak Pesta and the JPJ Batu Uban office. Work hours: 9 am to 4 pm. Source: MRT Corp notice TA01814.',
+     'Gelugor', TIMESTAMPTZ '2026-11-09 09:00+08', TIMESTAMPTZ '2027-01-15 16:00+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-11-07 09:00+08'),
+    ('CS-1798', 'Bored piling on Jalan Sultan Azlan Shah, Batu Uban',
+     'Bored piling and permanent structure works. The three lanes towards Komtar are diverted at the Cemerlang Driving Training Centre. Work runs 24 hours a day. Source: MRT Corp notice TA01798.',
+     'Gelugor', TIMESTAMPTZ '2026-10-17 00:00+08', TIMESTAMPTZ '2027-05-30 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-15 09:00+08'),
+    ('CS-1836', 'Bored piling in front of the USM field',
+     'Bored piling and permanent structure works on Jalan Sultan Azlan Shah. The three lanes towards Komtar are diverted at the USM field. Work runs 24 hours a day. Source: MRT Corp notice TA01836.',
+     'Gelugor', TIMESTAMPTZ '2026-12-12 00:00+08', TIMESTAMPTZ '2027-07-30 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-10 09:00+08'),
+    ('CS-1834', 'Drainage and road widening from Sunny Point to the USM field',
+     'Drainage relocation and road widening on Jalan Sultan Azlan Shah. The left lane closes at times in both directions near the Sunny Point junction. Work hours: 9 am to 4 pm. Source: MRT Corp notice TA01834.',
+     'Gelugor', TIMESTAMPTZ '2026-12-21 09:00+08', TIMESTAMPTZ '2027-03-27 16:00+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-18 09:00+08'),
+    ('CS-1817', 'Drainage works on Jalan Sultan Azlan Shah, Gelugor',
+     'Drainage works. Lanes close at times near the post office at the Hilir Pemancar junction, and between the pedestrian bridge and Perodua. Work runs 24 hours a day. Source: MRT Corp notice TA01817.',
+     'Gelugor', TIMESTAMPTZ '2026-12-10 00:00+08', TIMESTAMPTZ '2027-02-28 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-01 09:00+08'),
+    ('CS-1808', 'Utility relocation on the expressway to Jelutong Indah',
+     'Utility relocation on Tun Dr Lim Chong Eu Expressway. The motorcycle lane and left lane towards Komtar close at times from the TNB power station to Pangsapuri Jelutong Indah. Work hours: 10 pm to 6 am. Source: MRT Corp notice TA01808.',
+     'Jelutong', TIMESTAMPTZ '2026-11-05 22:00+08', TIMESTAMPTZ '2026-12-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-11-02 09:00+08'),
+    ('CS-1820', 'Piling and pier construction at East Jelutong',
+     'Site preparation, bored piling and pier construction near the fishermen''s village. Two lanes of Tun Dr Lim Chong Eu Expressway towards Bayan Lepas are diverted. Work runs 24 hours a day. Source: MRT Corp notice TA01820.',
+     'Jelutong', TIMESTAMPTZ '2026-11-26 00:00+08', TIMESTAMPTZ '2028-10-30 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-11-24 09:00+08'),
+    ('CS-1832', 'Utility relocation on the expressway, Sungai Pinang',
+     'Utility relocation on Tun Dr Lim Chong Eu Expressway. The two left lanes towards Bayan Lepas close at times from the LHDN building to beyond Sungai Jelutong. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01832.',
+     'Jelutong', TIMESTAMPTZ '2026-12-21 22:00+08', TIMESTAMPTZ '2027-03-20 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-18 09:00+08'),
+    ('CS-1835', 'Utility relocation at the Gat Lebuh Cecil slip road',
+     'Utility relocation. The slip road from Gat Lebuh Cecil to Tun Dr Lim Chong Eu Expressway closed for one weekend. Source: MRT Corp notice TA01835.',
+     'Macallum', TIMESTAMPTZ '2026-12-11 22:00+08', TIMESTAMPTZ '2026-12-13 23:59+08', 'completed',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-09 09:00+08'),
+    ('CS-1713', 'Bored piling from Gat Lebuh Cecil to Gat Lebuh Noordin',
+     'Bored piling and related construction. The right lane of Tun Dr Lim Chong Eu Expressway is closed in both directions. Work runs 24 hours a day. Source: MRT Corp notice TA01713.',
+     'Macallum', TIMESTAMPTZ '2026-10-01 00:00+08', TIMESTAMPTZ '2029-08-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-09-29 09:00+08'),
+    ('CS-1782', 'Utility relocation at Gat Lebuh Macallum',
+     'Utility relocation. Lanes closed at times on Gat Lebuh Macallum and on Tun Dr Lim Chong Eu Expressway up to the Gat Lebuh Presgrave junction. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01782.',
+     'Macallum', TIMESTAMPTZ '2026-10-10 22:00+08', TIMESTAMPTZ '2026-12-14 23:59+08', 'completed',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-08 09:00+08'),
+    ('CS-1805', 'Construction beside the Komtar station site',
+     'Construction works. The right lane next to the Komtar station site is closed from Jalan Magazine towards Lebuh Carnarvon. Work runs 24 hours a day. Source: MRT Corp notice TA01805.',
+     'Komtar', TIMESTAMPTZ '2026-10-28 00:00+08', TIMESTAMPTZ '2029-08-31 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-10-26 09:00+08'),
+    ('CS-1833', 'Utility relocation on Jalan Magazine',
+     'Utility relocation. The left lane towards Komtar closes at times between Capri by Fraser and Kassim Nasi Kandar. Work hours: 10 pm to 5 am. Source: MRT Corp notice TA01833.',
+     'Komtar', TIMESTAMPTZ '2026-12-21 22:00+08', TIMESTAMPTZ '2027-03-20 23:59+08', 'ongoing',
+     pg_temp.UID(3), 'MutiaraConnect Admin', TIMESTAMPTZ '2026-12-18 09:00+08'),
+    -- Sample work package, kept because sample closure RC-1058 belongs to it.
     ('CS-302', 'Bayan Lepas FIZ viaduct segment erection',
      'Night-time precast segmental box girder launching along Jalan Sultan Azlan Shah serving FIZ North (S06) and FIZ South (S05).',
-     'Bayan Lepas', TIMESTAMPTZ '2026-09-15 08:00+08', TIMESTAMPTZ '2026-11-30 18:00+08', 'ongoing',
-     pg_temp.UID(3), 'SRS Consortium Engineering', TIMESTAMPTZ '2026-10-16 15:30+08'),
-    ('CS-303', 'Penang Airport station concourse & skybridge linkway',
-     'Structural steelwork and concourse slab casting for the direct weather-protected pedestrian skybridge into Penang International Airport.',
-     'Bayan Lepas', TIMESTAMPTZ '2026-08-20 08:00+08', TIMESTAMPTZ '2026-12-20 18:00+08', 'ongoing',
-     pg_temp.UID(3), 'Airport Package Lead', TIMESTAMPTZ '2026-10-15 11:45+08'),
-    ('CS-305', 'Jelutong viaduct pier cap & segment erection',
-     'Launching gantry erection of precast segments and noise barrier installation along the Jelutong corridor (S16–S17).',
-     'Jelutong', TIMESTAMPTZ '2026-11-10 07:00+08', TIMESTAMPTZ '2027-02-28 18:00+08', 'upcoming',
-     pg_temp.UID(3), 'DEMO ADMIN', TIMESTAMPTZ '2026-10-14 16:20+08'),
-    ('CS-306', 'Cross-Channel marine bridge pylon geotechnical works',
-     'Offshore marine borehole investigation and test piling in the Penang Strait between Macallum (S19) and Penang Sentral (S31).',
-     'Butterworth', TIMESTAMPTZ '2026-11-25 08:00+08', TIMESTAMPTZ '2027-04-30 18:00+08', 'upcoming',
-     pg_temp.UID(3), 'Marine Works Package Team', TIMESTAMPTZ '2026-10-16 09:00+08'),
-    ('CS-290', 'Macallum utility relocation & road reinstatement',
-     'Relocation of water mains, high-voltage power cables, and fibre telecoms services ahead of station pier foundation works.',
-     'Macallum', TIMESTAMPTZ '2026-08-01 08:00+08', TIMESTAMPTZ '2026-10-05 18:00+08', 'completed',
-     pg_temp.UID(3), 'MRT Corp Corridor Control', TIMESTAMPTZ '2026-10-06 09:10+08');
+     'Bayan Lepas', TIMESTAMPTZ '2026-09-15 08:00+08', TIMESTAMPTZ '2026-11-30 18:00+08', 'completed',
+     pg_temp.UID(3), 'SRS Consortium Engineering', TIMESTAMPTZ '2026-10-16 15:30+08');
 
 INSERT INTO SCHEDULE_STATIONS (SCHEDULE_ID, STATION_ID) VALUES
-    ('CS-301', 'st-komtar'),
+    ('CS-1778', 'st-pdl'),
+    ('CS-1745', 'st-pia'),
+    ('CS-1777', 'st-sungai-tiram'),
+    ('CS-1847', 'st-fiz-south'),
+    ('CS-1847', 'st-fiz-north'),
+    ('CS-1774', 'st-fiz-north'),
+    ('CS-1792', 'st-jalan-tengah'),
+    ('CS-1818', 'st-spice'),
+    ('CS-1809', 'st-spice'),
+    ('CS-1801', 'st-bukit-jambul'),
+    ('CS-1801', 'st-sungai-nibong'),
+    ('CS-1814', 'st-sungai-dua'),
+    ('CS-1814', 'st-batu-uban'),
+    ('CS-1798', 'st-batu-uban'),
+    ('CS-1836', 'st-jalan-universiti'),
+    ('CS-1834', 'st-jalan-universiti'),
+    ('CS-1817', 'st-gelugor'),
+    ('CS-1808', 'st-the-light'),
+    ('CS-1820', 'st-east-jelutong'),
+    ('CS-1832', 'st-sungai-pinang'),
+    ('CS-1835', 'st-bandar-sri-pinang'),
+    ('CS-1713', 'st-bandar-sri-pinang'),
+    ('CS-1713', 'st-macallum'),
+    ('CS-1782', 'st-macallum'),
+    ('CS-1805', 'st-komtar'),
+    ('CS-1833', 'st-komtar'),
     ('CS-302', 'st-fiz-south'),
-    ('CS-302', 'st-fiz-north'),
-    ('CS-303', 'st-pia'),
-    ('CS-305', 'st-east-jelutong'),
-    ('CS-305', 'st-sungai-pinang'),
-    ('CS-306', 'st-macallum'),
-    ('CS-306', 'st-penang-sentral'),
-    ('CS-290', 'st-macallum');
+    ('CS-302', 'st-fiz-north');
 
 INSERT INTO SCHEDULE_CLOSURES (SCHEDULE_ID, CLOSURE_ID) VALUES ('CS-302', 'RC-1058');
 
 INSERT INTO SCHEDULE_ANNOUNCEMENTS (SCHEDULE_ID, ANNOUNCEMENT_ID) VALUES
-    ('CS-301', 'AN-101'),
-    ('CS-302', 'AN-102'),
-    ('CS-290', 'AN-105');
+    ('CS-1847', 'AN-201'),
+    ('CS-1833', 'AN-202'),
+    ('CS-1836', 'AN-203');
 
 -- -----------------------------------------------------------------------------
 -- 7.6 NOTIFICATIONS & AUDIT
