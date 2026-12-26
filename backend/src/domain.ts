@@ -111,7 +111,7 @@ export interface ConstructionSchedule {
     area: string;
     startsAt: string;
     endsAt: string;
-    status: "upcoming" | "ongoing" | "completed";
+    status: "upcoming" | "ongoing" | "delayed" | "completed";
     stationIds?: string[];
     closureIds?: string[];
     announcementIds?: string[];

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, Calendar, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, HardHat, MapPin, Megaphone, Pin, Search, TrainFront } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Calendar, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, HardHat, MapPin, Megaphone, Pin, Search, TrainFront, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,9 +18,10 @@ import type { LrtStation } from "@/types/lrt";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
 const PAGE_SIZE = 4;
-const statusOrder: Record<ScheduleStatus, number> = { ongoing: 0, upcoming: 1, completed: 2 };
+const statusOrder: Record<ScheduleStatus, number> = { delayed: 0, ongoing: 1, upcoming: 2, completed: 3 };
 const statuses = [
     { value: "ongoing", label: "Ongoing works", description: "Construction in progress", icon: HardHat, tone: "text-hazard-text bg-hazard/15" },
+    { value: "delayed", label: "Delayed works", description: "Past the expected end date", icon: TriangleAlert, tone: "text-destructive bg-destructive/10" },
     { value: "upcoming", label: "Upcoming works", description: "Scheduled to start next", icon: Clock3, tone: "text-info-text bg-info/10" },
     { value: "completed", label: "Completed works", description: "Finished work packages", icon: CheckCircle2, tone: "text-success-text bg-success/10" },
 ] as const;
@@ -104,7 +105,7 @@ export default function ConstructionUpdatesPage() {
                             </Select>
                         </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
+                    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
                         {statuses.map(({ value, label, description, icon: Icon, tone }) => (
                             <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => { setStatusFilter(statusFilter === value ? "all" : value); setPage(0); }} className={`flex cursor-pointer flex-wrap items-center gap-2 rounded-xl border bg-card p-3 text-left transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4 lg:p-5 ${statusFilter === value ? "border-primary ring-1 ring-primary" : ""}`}>
                                 <span className={`flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 ${tone}`}>
@@ -131,7 +132,7 @@ export default function ConstructionUpdatesPage() {
                         <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                                 <h2 id="work-packages-heading" ref={resultsHeading} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold text-primary outline-none">Construction updates</h2>
-                                <p className="mt-1 text-sm text-muted-foreground">Ongoing works first, followed by upcoming and completed works.</p>
+                                <p className="mt-1 text-sm text-muted-foreground">Delayed and ongoing works first, followed by upcoming and completed works.</p>
                             </div>{latestUpdate && <p className="text-xs text-muted-foreground">Latest work update: {formatDate(latestUpdate)}</p>}</div>
                         <div className="space-y-3 rounded-xl border bg-card p-4">
                             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
@@ -146,6 +147,7 @@ export default function ConstructionUpdatesPage() {
                                     <SelectContent>
                                         <SelectItem value="all">All statuses</SelectItem>
                                         <SelectItem value="ongoing">Ongoing works</SelectItem>
+                                        <SelectItem value="delayed">Delayed</SelectItem>
                                         <SelectItem value="upcoming">Upcoming</SelectItem>
                                         <SelectItem value="completed">Completed</SelectItem>
                                     </SelectContent>
@@ -207,7 +209,7 @@ function WorkUpdate({ item, stations, announcements, closures }: { item: Constru
     const relatedNotices = announcements.filter((notice) => item.announcementIds?.includes(notice.id));
     const relatedClosures = closures.filter((closure) => item.closureIds?.includes(closure.id));
     return (
-        <article className={`overflow-hidden rounded-xl border border-l-4 bg-card ${item.status === "ongoing" ? "border-l-hazard" : item.status === "upcoming" ? "border-l-info" : "border-l-success"}`}>
+        <article className={`overflow-hidden rounded-xl border border-l-4 bg-card ${item.status === "delayed" ? "border-l-destructive" : item.status === "ongoing" ? "border-l-hazard" : item.status === "upcoming" ? "border-l-info" : "border-l-success"}`}>
             <div className="p-5 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <Badge variant="outline" className={statusTone[item.status]}>{statusLabels[item.status]}</Badge>{item.area && <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">

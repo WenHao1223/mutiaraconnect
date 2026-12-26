@@ -196,6 +196,10 @@ export default function ScheduleManager() {
             toast.error("The end date and time must be after the start.");
             return;
         }
+        if (form.status === "completed" && start > new Date().getTime()) {
+            toast.error("Work that has not started yet cannot be completed.");
+            return;
+        }
         // Re-read the available records so deleted links cannot be saved from a stale form.
         const available = {
             stationIds: new Set(readLrtStations().map((item) => item.id)),
@@ -219,7 +223,7 @@ export default function ScheduleManager() {
                 ? existing.startsAt : toIso(form.startsAt),
             endsAt: existing && form.endsAt === toLocalInput(existing.endsAt)
                 ? existing.endsAt : toIso(form.endsAt),
-            status: form.status,
+            status: form.status === "completed" ? "completed" : "upcoming",
             stationIds: [...new Set(form.stationIds)],
             closureIds: [...new Set(form.closureIds)],
             announcementIds: [...new Set(selectedAnnouncementIds)],
@@ -299,16 +303,14 @@ export default function ScheduleManager() {
                                 </div>
                             </div>
                             <div>
-                                <Label htmlFor="schedule-status">Status</Label>
-                                <Select value={form.status}
-                                    onValueChange={(value) => set({ status: value as ScheduleStatus })}>
-                                    <SelectTrigger id="schedule-status" className="mt-1.5"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                        {(["upcoming", "ongoing", "completed"] as const).map((status) => (
-                                            <SelectItem key={status} value={status}>{scheduleStatusLabels[status]}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <Label htmlFor="schedule-completed" className="flex items-center gap-2">
+                                    <Checkbox id="schedule-completed" checked={form.status === "completed"}
+                                        onCheckedChange={(checked) => set({ status: checked ? "completed" : "upcoming" })} />
+                                    This work is completed
+                                </Label>
+                                <p className="mt-1.5 text-xs text-muted-foreground">
+                                    Until you tick this, the status follows the dates: Upcoming, Ongoing, then Delayed after the end date.
+                                </p>
                             </div>
                             <fieldset className="space-y-3 border-t pt-4">
                                 <legend className="px-1 text-sm font-semibold">Linked records</legend>
@@ -358,7 +360,7 @@ export default function ScheduleManager() {
                             <SelectTrigger aria-label="Filter schedules by status"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">All statuses</SelectItem>
-                                {(["upcoming", "ongoing", "completed"] as const).map((status) => (
+                                {(["upcoming", "ongoing", "delayed", "completed"] as const).map((status) => (
                                     <SelectItem key={status} value={status}>{scheduleStatusLabels[status]}</SelectItem>
                                 ))}
                             </SelectContent>

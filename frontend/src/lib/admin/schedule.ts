@@ -16,12 +16,14 @@ import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 export const scheduleStatusLabels: Record<ScheduleStatus, string> = {
     ongoing: "Ongoing Works",
     upcoming: "Upcoming",
+    delayed: "Delayed",
     completed: "Completed",
 };
 
 export const scheduleStatusTone: Record<ScheduleStatus, string> = {
     upcoming: tone.info,
     ongoing: tone.warning,
+    delayed: tone.danger,
     completed: tone.success,
 };
 

@@ -1,5 +1,5 @@
-/** Progress of a construction work package. */
-export type ScheduleStatus = "upcoming" | "ongoing" | "completed";
+/** Worked out by the database: an admin marks work completed, otherwise the dates decide. */
+export type ScheduleStatus = "upcoming" | "ongoing" | "delayed" | "completed";
 
 /** One work package on the public construction schedule. */
 export interface ConstructionSchedule {
