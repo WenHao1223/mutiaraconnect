@@ -237,3 +237,17 @@ schedulesRouter.patch("/:id", async (req, res) => {
     throwIfError(error, "Could not update construction schedule.");
     res.status(204).end();
 });
+
+/** DELETE /api/schedules/:id — delete a schedule; the database refuses while a road closure is linked. */
+schedulesRouter.delete("/:id", async (req, res) => {
+    const auth = requireAuth(req);
+    const { data, error } = await auth.db
+        .from("construction_schedules")
+        .delete()
+        .eq("schedule_id", req.params.id)
+        .select("schedule_id")
+        .maybeSingle();
+    throwIfError(error, "Could not delete construction schedule.");
+    if (!data) throw new HttpError(404, "This schedule no longer exists.", "NOT_FOUND");
+    res.status(204).end();
+});

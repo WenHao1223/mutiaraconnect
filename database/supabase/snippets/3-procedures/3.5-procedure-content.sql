@@ -101,9 +101,11 @@ BEGIN
                    V_ROW ->> 'announcement_id', V_ROW ->> 'title'));
 
     ELSIF TG_TABLE_NAME = 'construction_schedules' THEN
+        V_ROW := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
         PERFORM FN_WRITE_AUDIT(CASE TG_OP WHEN 'INSERT' THEN 'schedule_create' ELSE 'schedule_update' END,
             format('%s work package %s (“%s”).',
-                   CASE TG_OP WHEN 'INSERT' THEN 'Created' ELSE 'Updated' END, NEW.SCHEDULE_ID, NEW.TITLE));
+                   CASE TG_OP WHEN 'INSERT' THEN 'Created' WHEN 'UPDATE' THEN 'Updated' ELSE 'Deleted' END,
+                   V_ROW ->> 'schedule_id', V_ROW ->> 'title'));
     END IF;
 
     RETURN NULL;
@@ -121,8 +123,35 @@ CREATE TRIGGER TR_ANNOUNCEMENTS_AUDIT AFTER INSERT OR UPDATE OR DELETE ON ANNOUN
     FOR EACH ROW EXECUTE FUNCTION TF_AUDIT_CONTENT();
 
 DROP TRIGGER IF EXISTS TR_SCHEDULES_AUDIT ON CONSTRUCTION_SCHEDULES;
-CREATE TRIGGER TR_SCHEDULES_AUDIT AFTER INSERT OR UPDATE ON CONSTRUCTION_SCHEDULES
+CREATE TRIGGER TR_SCHEDULES_AUDIT AFTER INSERT OR UPDATE OR DELETE ON CONSTRUCTION_SCHEDULES
     FOR EACH ROW EXECUTE FUNCTION TF_AUDIT_CONTENT();
+
+-- -----------------------------------------------------------------------------
+-- Every road closure belongs to a schedule, so a schedule that still has one cannot be deleted.
+-- Its stations, access notices and announcements are only unlinked (ON DELETE CASCADE).
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION TF_SCHEDULES_CHECK_DELETE()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    V_CLOSURES TEXT;
+BEGIN
+    SELECT string_agg(C.CLOSURE_ID, ', ' ORDER BY C.CLOSURE_ID) INTO V_CLOSURES
+      FROM SCHEDULE_CLOSURES X
+      JOIN ROAD_CLOSURES C ON C.CLOSURE_ID = X.CLOSURE_ID
+     WHERE X.SCHEDULE_ID = OLD.SCHEDULE_ID AND C.KIND = 'closure';
+    IF V_CLOSURES IS NOT NULL THEN
+        RAISE EXCEPTION 'Move these road closures to another schedule first: %.', V_CLOSURES;
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS TR_SCHEDULES_CHECK_DELETE ON CONSTRUCTION_SCHEDULES;
+CREATE TRIGGER TR_SCHEDULES_CHECK_DELETE BEFORE DELETE ON CONSTRUCTION_SCHEDULES
+    FOR EACH ROW EXECUTE FUNCTION TF_SCHEDULES_CHECK_DELETE();
 
 -- -----------------------------------------------------------------------------
 -- Tell the business owners near a closure / access notice ("premise_access").

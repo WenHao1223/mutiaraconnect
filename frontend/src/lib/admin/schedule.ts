@@ -5,7 +5,7 @@ import {
     normalizeSchedule,
     readScheduleRecords,
 } from "@/lib/admin/scheduleRecords";
-import { apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { tone } from "@/lib/tones";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
@@ -88,4 +88,9 @@ export async function updateScheduleItem(
     });
     await Promise.all([fetchScheduleRecords(), fetchClosureRecords(), loadAnnouncements()]);
     if (options.notify !== false) notifyAnnouncementsChanged();
+}
+
+export async function deleteScheduleItem(id: string): Promise<void> {
+    await apiDelete(`/schedules/${encodeURIComponent(id)}`);
+    await loadSchedule();
 }

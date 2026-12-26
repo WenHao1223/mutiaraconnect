@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, ChevronDown, Pencil, Search } from "lucide-react";
+import { CalendarClock, ChevronDown, Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +14,7 @@ import { loadAnnouncements, readAnnouncements } from "@/lib/admin/announcements"
 import { loadClosures, readClosures } from "@/lib/admin/closures";
 import {
     createScheduleItem,
+    deleteScheduleItem,
     loadSchedule,
     readSchedule,
     scheduleStatusLabels,
@@ -182,6 +184,18 @@ export default function ScheduleManager() {
             block: "start",
             behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
         });
+    }
+
+    async function handleDelete(item: ConstructionSchedule) {
+        try {
+            await deleteScheduleItem(item.id);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not delete the schedule.");
+            return;
+        }
+        if (editingId === item.id) resetForm();
+        setItems(readSchedule());
+        toast.success("Schedule deleted.");
     }
 
     async function submit(event: FormEvent) {
@@ -416,11 +430,37 @@ export default function ScheduleManager() {
                                 <span className="text-xs text-muted-foreground">
                                     {item.closureIds?.length ?? 0} closure/access links · {item.announcementIds?.length ?? 0} announcement links
                                 </span>
-                                <Button type="button" variant="outline" size="sm"
-                                    aria-label={`Edit ${item.title}`} disabled={editingId === item.id}
-                                    onClick={() => editSchedule(item)}>
-                                    <Pencil className="size-3.5" aria-hidden /> {editingId === item.id ? "Editing" : "Edit"}
-                                </Button>
+                                <div className="flex gap-2">
+                                    <Button type="button" variant="outline" size="sm"
+                                        aria-label={`Edit ${item.title}`} disabled={editingId === item.id}
+                                        onClick={() => editSchedule(item)}>
+                                        <Pencil className="size-3.5" aria-hidden /> {editingId === item.id ? "Editing" : "Edit"}
+                                    </Button>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button type="button" variant="outline" size="sm" aria-label={`Delete ${item.title}`}
+                                                className="text-destructive hover:text-destructive">
+                                                <Trash2 className="size-3.5" aria-hidden /> Delete
+                                            </Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle>Delete this schedule?</AlertDialogTitle>
+                                                <AlertDialogDescription>
+                                                    "{item.title}" will be removed for everyone. This can't be undone. Linked stations,
+                                                    access notices and announcements stay. If the work is finished, mark it completed instead.
+                                                </AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                <AlertDialogAction onClick={() => handleDelete(item)}
+                                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                                                    Delete
+                                                </AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
+                                </div>
                             </div>
                         </article>
                     ))}
