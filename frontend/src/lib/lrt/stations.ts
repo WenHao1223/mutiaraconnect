@@ -82,7 +82,7 @@ export function readStationsByLine(line?: LrtLineSegment | "all"): LrtStation[] 
     const all = readLrtStations();
     if (!line || line === "all") return all;
     if (line === "cross_channel") {
-        // Include Macallum as the interchange origin plus Penang Sentral
+        // Include Macallum as the interchange origin plus the mainland stations
         return all.filter((station) => station.line === "cross_channel" || station.id === "st-macallum");
     }
     return all.filter((station) => station.line === line);
