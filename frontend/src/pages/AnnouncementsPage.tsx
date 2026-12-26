@@ -82,7 +82,9 @@ type TypeFilter = "all" | Announcement["type"] | "unread" | "pinned";
 export default function AnnouncementsPage() {
     const [params] = useSearchParams();
     const targetId = params.get("announcement") ?? "";
-    return <AnnouncementFeed key={targetId} targetId={targetId} />;
+    const loaded = useConstructionData().announcements.length > 0;
+    // A shared link opens before the announcements arrive, so start the feed again once they do.
+    return <AnnouncementFeed key={`${targetId}-${loaded}`} targetId={targetId} />;
 }
 
 function AnnouncementFeed({ targetId }: { targetId: string }) {
@@ -243,7 +245,8 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
         });
     }
 
-    const unreadCount = items.filter((item) => !readIds.includes(item.id)).length;
+    // Guests have no saved read marks, so nothing counts as unread for them.
+    const unreadCount = user ? items.filter((item) => !readIds.includes(item.id)).length : 0;
     const isAdmin = user?.role === "admin" || user?.role === "super_admin";
 
     function toggleReadStatus(id: string) {
@@ -309,32 +312,34 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                    const next = !notificationsEnabled;
-                                    setNotificationsEnabled(next);
-                                    toast.success(
-                                        next
-                                            ? "Notification badge alerts enabled."
-                                            : "Notification badge alerts paused.",
-                                    );
-                                }}
-                            >
-                                {notificationsEnabled ? (
-                                    <>
-                                        <Bell className="size-4 text-primary" />
-                                        Alerts On
-                                    </>
-                                ) : (
-                                    <>
-                                        <BellOff className="size-4 text-muted-foreground" />
-                                        Alerts Paused
-                                    </>
-                                )}
-                            </Button>
+                            {user && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                        const next = !notificationsEnabled;
+                                        setNotificationsEnabled(next);
+                                        toast.success(
+                                            next
+                                                ? "Notification badge alerts enabled."
+                                                : "Notification badge alerts paused.",
+                                        );
+                                    }}
+                                >
+                                    {notificationsEnabled ? (
+                                        <>
+                                            <Bell className="size-4 text-primary" />
+                                            Alerts On
+                                        </>
+                                    ) : (
+                                        <>
+                                            <BellOff className="size-4 text-muted-foreground" />
+                                            Alerts Paused
+                                        </>
+                                    )}
+                                </Button>
+                            )}
 
                             {unreadCount > 0 && (
                                 <Button type="button" size="sm" onClick={handleMarkAllRead}>
@@ -355,7 +360,7 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
 
             {/* Content Area */}
             <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-                {targetId && targetIndex < 0 && <p role="status" className="rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">This announcement is no longer available. Browse the latest announcements below.</p>}
+                {targetId && items.length > 0 && targetIndex < 0 && <p role="status" className="rounded-lg border bg-muted/50 p-4 text-sm text-muted-foreground">This announcement is no longer available. Browse the latest announcements below.</p>}
                 {featuredItems.length > 0 && (
                     <AnnouncementHighlights
                         key={featuredItems.map((item) => item.id).join("|")}
@@ -366,7 +371,7 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
 
                 <div>
                     <h2 ref={listHeadingRef} tabIndex={-1} className="scroll-mt-24 text-xl font-semibold text-primary outline-none">All announcements</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">Browse every bulletin, or filter by topic, area, publication date, and read status.</p>
+                    <p className="mt-1 text-sm text-muted-foreground">Browse every bulletin, or filter by topic, area, {user ? "publication date, and read status" : "and publication date"}.</p>
                 </div>
                 {/* Search stays visible; secondary controls open on demand. */}
                 <div className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
@@ -401,12 +406,12 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
                         </summary>
                         <div className="mt-3 space-y-5 rounded-lg border bg-muted/20 p-4">
                             <fieldset>
-                                <legend className="mb-2 text-sm font-medium">Category &amp; read status</legend>
+                                <legend className="mb-2 text-sm font-medium">{user ? "Category & read status" : "Category"}</legend>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     {(
                                         [
                                             { value: "all", label: `All (${items.length})` },
-                                            { value: "unread", label: `Unread (${unreadCount})` },
+                                            ...(user ? [{ value: "unread", label: `Unread (${unreadCount})` } as const] : []),
                                             { value: "pinned", label: "Pinned" },
                                             { value: "construction", label: "Construction" },
                                             { value: "closure", label: "Road Closures" },
@@ -534,10 +539,10 @@ function AnnouncementFeed({ targetId }: { targetId: string }) {
                                     key={rowKey}
                                     item={item}
                                     rowKey={rowKey}
-                                    isUnread={!readIds.includes(item.id)}
+                                    isUnread={Boolean(user) && !readIds.includes(item.id)}
                                     expanded={expandedAnnouncementKey === rowKey}
                                     onToggleExpanded={() => setExpandedAnnouncementKey(expandedAnnouncementKey === rowKey ? null : rowKey)}
-                                    onToggleRead={() => toggleReadStatus(item.id)}
+                                    onToggleRead={user ? () => toggleReadStatus(item.id) : undefined}
                                     onShare={() => { void shareAnnouncement(item); }}
                                 />
                             );
@@ -571,7 +576,7 @@ function AnnouncementCard({ item, rowKey, isUnread, expanded, onToggleExpanded, 
     isUnread: boolean;
     expanded: boolean;
     onToggleExpanded: () => void;
-    onToggleRead: () => void;
+    onToggleRead?: () => void;
     onShare: () => void;
 }) {
     const bodyRef = useRef<HTMLParagraphElement>(null);
@@ -627,17 +632,19 @@ function AnnouncementCard({ item, rowKey, isUnread, expanded, onToggleExpanded, 
                         title="Share announcement"
                         onClick={onShare}
                     ><Share2 className="size-4" aria-hidden /></Button>
-                    <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                            <Button type="button" variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${item.title}`} title="Announcement actions"><MoreHorizontal className="size-5" aria-hidden /></Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem onSelect={onToggleRead} className="min-h-11 cursor-pointer gap-3 px-3">
-                                {isUnread ? <CheckCircle2 className="text-primary" aria-hidden /> : <CircleDot aria-hidden />}
-                                {isUnread ? "Mark as read" : "Mark as unread"}
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    {onToggleRead && (
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button type="button" variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Actions for ${item.title}`} title="Announcement actions"><MoreHorizontal className="size-5" aria-hidden /></Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-52">
+                                <DropdownMenuItem onSelect={onToggleRead} className="min-h-11 cursor-pointer gap-3 px-3">
+                                    {isUnread ? <CheckCircle2 className="text-primary" aria-hidden /> : <CircleDot aria-hidden />}
+                                    {isUnread ? "Mark as read" : "Mark as unread"}
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    )}
                 </div>
             </div>
             <h3 id={`announcement-title-${rowKey}`} className={cn("text-[15px] leading-snug text-foreground md:mt-1 md:text-lg", isUnread ? "font-semibold" : "font-medium")}>{item.title}</h3>

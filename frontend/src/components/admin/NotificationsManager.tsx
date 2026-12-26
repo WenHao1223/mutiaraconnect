@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { BellRing, ExternalLink, MapPin, Pin, Share2, Store, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import LocationPicker, { type PickedLocation } from "@/components/custom/LocationPicker";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/admin/announcements";
 import { createAccessInfo, loadClosures, notifyNearbyPremises, readClosures } from "@/lib/admin/closures";
 import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
+import { announcementUrl } from "@/lib/announcementLinks";
 import { useAuth } from "@/lib/auth/auth";
 import { getStationAreas, loadLrtData } from "@/lib/lrt/stations";
 import { PATHS } from "@/routes";
@@ -138,8 +140,8 @@ export default function NotificationsManager() {
     }
 
     async function handleShare(item: Announcement) {
-        const shareUrl = `${window.location.origin}${PATHS.announcements}`;
-        const shareText = `[MutiaraConnect ${typeLabels[item.type]}${item.area ? ` — ${item.area}` : ""}] ${item.title}\n\n${item.body}\n\nView corridor bulletins: ${shareUrl}`;
+        const shareUrl = `${window.location.origin}${announcementUrl(item.id)}`;
+        const shareText = `[MutiaraConnect ${typeLabels[item.type]}${item.area ? ` — ${item.area}` : ""}] ${item.title}\n\n${item.body}\n\nRead the full announcement: ${shareUrl}`;
         try {
             if (navigator.share) {
                 await navigator.share({
@@ -379,17 +381,37 @@ export default function NotificationsManager() {
                                             >
                                                 <Share2 className="size-3.5 text-muted-foreground" />
                                             </Button>
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                className="size-7 text-destructive hover:text-destructive"
-                                                title="Delete announcement"
-                                                aria-label={`Delete ${item.title}`}
-                                                onClick={() => handleDelete(item)}
-                                            >
-                                                <Trash2 className="size-3.5" />
-                                            </Button>
+                                            <AlertDialog>
+                                                <AlertDialogTrigger asChild>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="size-7 text-destructive hover:text-destructive"
+                                                        title="Delete announcement"
+                                                        aria-label={`Delete ${item.title}`}
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </Button>
+                                                </AlertDialogTrigger>
+                                                <AlertDialogContent>
+                                                    <AlertDialogHeader>
+                                                        <AlertDialogTitle>Delete this announcement?</AlertDialogTitle>
+                                                        <AlertDialogDescription>
+                                                            "{item.title}" will be removed for everyone. This can't be undone.
+                                                        </AlertDialogDescription>
+                                                    </AlertDialogHeader>
+                                                    <AlertDialogFooter>
+                                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                        <AlertDialogAction
+                                                            onClick={() => handleDelete(item)}
+                                                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                        >
+                                                            Delete
+                                                        </AlertDialogAction>
+                                                    </AlertDialogFooter>
+                                                </AlertDialogContent>
+                                            </AlertDialog>
                                         </div>
                                     </div>
                                     <p className="mt-1.5 font-medium text-foreground">{item.title}</p>
