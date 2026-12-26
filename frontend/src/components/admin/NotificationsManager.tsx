@@ -17,6 +17,7 @@ import {
     loadAnnouncements,
     publishAnnouncement,
     readAnnouncements,
+    saveAnnouncementLetter,
     subscribeAnnouncements,
     toggleAnnouncementPin,
 } from "@/lib/admin/announcements";
@@ -136,6 +137,15 @@ export default function NotificationsManager() {
             toast.success("Announcement removed.");
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Could not remove announcement.");
+        }
+    }
+
+    async function handleLetter(item: Announcement, file?: File) {
+        try {
+            await saveAnnouncementLetter(item.id, file);
+            toast.success(file ? "Official letter saved." : "Official letter removed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update the official letter.");
         }
     }
 
@@ -416,6 +426,43 @@ export default function NotificationsManager() {
                                     </div>
                                     <p className="mt-1.5 font-medium text-foreground">{item.title}</p>
                                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
+                                    <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs font-medium text-primary">
+                                        {item.letterUrl && (
+                                            <a href={item.letterUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                                                View letter
+                                            </a>
+                                        )}
+                                        <label className="cursor-pointer rounded-sm focus-within:ring-2 focus-within:ring-ring hover:underline">
+                                            {item.letterUrl ? "Replace letter" : "Add official letter (PDF)"}
+                                            <input
+                                                type="file"
+                                                accept="application/pdf"
+                                                className="sr-only"
+                                                onChange={(event) => {
+                                                    const file = event.target.files?.[0];
+                                                    event.target.value = "";
+                                                    if (file) void handleLetter(item, file);
+                                                }}
+                                            />
+                                        </label>
+                                        {item.letterUrl && (
+                                            <AlertDialog>
+                                                <AlertDialogTrigger className="text-destructive hover:underline">Remove letter</AlertDialogTrigger>
+                                                <AlertDialogContent>
+                                                    <AlertDialogHeader>
+                                                        <AlertDialogTitle>Remove this letter?</AlertDialogTitle>
+                                                        <AlertDialogDescription>
+                                                            The PDF for "{item.title}" will be deleted. The announcement stays.
+                                                        </AlertDialogDescription>
+                                                    </AlertDialogHeader>
+                                                    <AlertDialogFooter>
+                                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                        <AlertDialogAction onClick={() => handleLetter(item)}>Remove</AlertDialogAction>
+                                                    </AlertDialogFooter>
+                                                </AlertDialogContent>
+                                            </AlertDialog>
+                                        )}
+                                    </div>
                                 </li>
                             ))}
                         </ul>

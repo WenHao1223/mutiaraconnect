@@ -1,6 +1,6 @@
 import { readClosureRecords } from "@/lib/admin/closureRecords";
 import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
-import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost, fileToDataUrl } from "@/lib/api";
 import { closureAnnouncementFields } from "@/lib/road/closureAnnouncement";
 import { supabase } from "@/lib/supabase";
 import type { Announcement } from "@/types/announcement";
@@ -116,6 +116,14 @@ export async function toggleAnnouncementPin(id: string): Promise<void> {
     const target = announcementsCache.find((item) => item.id === id);
     if (!target) return;
     await apiPatch<void>(`/announcements/${encodeURIComponent(id)}/pin`, { pinned: !target.pinned });
+    await loadAnnouncements();
+}
+
+/** Add or replace the official letter PDF, or remove it when no file is given. */
+export async function saveAnnouncementLetter(id: string, file?: File): Promise<void> {
+    const path = `/announcements/${encodeURIComponent(id)}/letter`;
+    if (file) await apiPost<void>(path, { dataUrl: await fileToDataUrl(file) });
+    else await apiDelete(path);
     await loadAnnouncements();
 }
 

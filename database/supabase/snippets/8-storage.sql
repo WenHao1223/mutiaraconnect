@@ -5,7 +5,7 @@
 --
 --    ticket-photos         private  <ticket id>/<file>      reporter + admins
 --    business-documents    private  <user id>/<file>        applicant + admins
---    announcement-letters  public   <announcement id>.pdf   anyone reads, admins write
+--    announcement-letters  public   <announcement id>*.pdf  anyone reads, admins write
 --
 --    The app reads private files through short-lived signed URLs. Files are not database
 --    rows: ticket / application rows hold the paths (TICKET_PHOTOS, APPLICATION_DOCUMENTS).
@@ -35,6 +35,7 @@ BEGIN
            AND policyname IN ('ticket_photos_read', 'ticket_photos_insert', 'ticket_photos_delete',
                               'business_documents_read', 'business_documents_insert',
                               'business_documents_delete',
+                              'announcement_letters_read',
                               'announcement_letters_insert', 'announcement_letters_update',
                               'announcement_letters_delete')
     LOOP
@@ -92,6 +93,11 @@ CREATE POLICY ticket_photos_delete ON storage.objects
 -- 8.5 PUBLIC CONTENT: announcement-letters
 --    Public bucket (files are reachable by URL), only admins write.
 -- -----------------------------------------------------------------------------
+-- Storage only deletes files the caller can also select, so admins need this to remove old letters.
+CREATE POLICY announcement_letters_read ON storage.objects
+    FOR SELECT TO authenticated
+    USING (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));
+
 CREATE POLICY announcement_letters_insert ON storage.objects
     FOR INSERT TO authenticated
     WITH CHECK (bucket_id = 'announcement-letters' AND (SELECT FN_HAS_ROLE('{A,S}')));
