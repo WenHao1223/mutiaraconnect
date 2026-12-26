@@ -24,8 +24,8 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION FN_WRITE_AUDIT(TEXT, TEXT, UUID) FROM PUBLIC, anon, authenticated;
 
--- Respects the recipient's "pause notifications" setting (PROFILES.NOTIF_PAUSED), except for
--- security notices (password_changed), which are always delivered.
+-- Always saves the notification. Pausing (PROFILES.NOTIF_PAUSED) only hides the unread badge
+-- in the frontend, so nothing is lost while a user has notifications paused.
 CREATE OR REPLACE FUNCTION FN_NOTIFY(
     P_RECIPIENT UUID, P_TYPE TEXT, P_TITLE TEXT, P_BODY TEXT, P_DESTINATION TEXT,
     P_REFERENCE TEXT DEFAULT NULL, P_PREMISE TEXT DEFAULT NULL
@@ -37,11 +37,6 @@ SET search_path = public
 AS $$
 BEGIN
     IF P_RECIPIENT IS NULL THEN
-        RETURN;
-    END IF;
-
-    IF P_TYPE <> 'password_changed'
-       AND EXISTS (SELECT 1 FROM PROFILES WHERE PROFILE_ID = P_RECIPIENT AND NOTIF_PAUSED) THEN
         RETURN;
     END IF;
 
