@@ -227,8 +227,7 @@ with no token (and optionally uses one when present).
 - Uploads use the caller's JWT-scoped Supabase client, so Storage policies still apply. Orphaned
   files are removed when a follow-up database RPC fails.
 - Private downloads always use short-lived signed URLs generated server-side
-  ([`src/lib/storage.ts`](src/lib/storage.ts)). Public announcement letter URLs are resolved in
-  [`src/mappers.ts`](src/mappers.ts).
+  ([`src/lib/storage.ts`](src/lib/storage.ts)).
 
 ## Middleware and protections
 
@@ -250,7 +249,7 @@ backend/
 │  ├─ index.ts                 Express app, CORS, rate limit, route mounting, error handler
 │  ├─ config.ts                Environment parsing and defaults
 │  ├─ domain.ts                CamelCase public DTO types
-│  ├─ mappers.ts               Supabase row → DTO mapping, relative time, letter URL resolution
+│  ├─ mappers.ts               Supabase row → DTO mapping, relative time
 │  ├─ middleware/
 │  │  ├─ auth.ts               Optional/required JWT verification and per-request client
 │  │  └─ rateLimit.ts          In-memory per-IP rate limiter

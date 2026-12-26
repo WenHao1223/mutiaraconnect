@@ -4,7 +4,8 @@
 --                             the daily hours (same rules as src/lib/road/closureDisplay.ts)
 --    V_ANNOUNCEMENT_FEED      announcements with the source closure's state and the caller's
 --                             read mark
---    V_SCHEDULE_DETAIL        work packages with their station / closure / announcement ids
+--    V_SCHEDULE_DETAIL        work packages with their live status and their station / closure /
+--                             announcement ids
 --    V_PREMISES_AFFECTED      shops within 300 m of a closure (worked out on read)
 -- =============================================================================
 
@@ -34,7 +35,7 @@ SELECT A.ANNOUNCEMENT_ID,
        A.UPDATED_AT,
        A.CREATED_BY_LABEL,
        A.SOURCE_CLOSURE_ID,
-       A.LETTER_PATH,
+       A.SOURCE_URL,
        C.STATE AS CLOSURE_STATE,
        R.READ_AT,
        (R.ANNOUNCEMENT_ID IS NOT NULL) AS IS_READ  -- always FALSE for guests
@@ -43,6 +44,11 @@ SELECT A.ANNOUNCEMENT_ID,
   LEFT JOIN ANNOUNCEMENT_READS R ON R.ANNOUNCEMENT_ID = A.ANNOUNCEMENT_ID
                                 AND R.PROFILE_ID = (SELECT auth.uid());
 
+-- STATUS
+--   completed  an admin marked the work completed (the only stored value used here)
+--   upcoming   STARTS_AT is still ahead
+--   ongoing    inside the dates
+--   delayed    ENDS_AT has passed and nobody marked the work completed
 CREATE OR REPLACE VIEW V_SCHEDULE_DETAIL WITH (security_invoker = true) AS
 SELECT S.SCHEDULE_ID,
        S.TITLE,
@@ -50,7 +56,13 @@ SELECT S.SCHEDULE_ID,
        S.AREA,
        S.STARTS_AT,
        S.ENDS_AT,
-       S.STATUS,
+       CASE
+           WHEN S.STATUS = 'completed' THEN 'completed'
+           WHEN NOW() < S.STARTS_AT THEN 'upcoming'
+           WHEN NOW() <= S.ENDS_AT THEN 'ongoing'
+           ELSE 'delayed'
+       END AS STATUS,
+       S.SOURCE_URL,
        S.UPDATED_BY_LABEL,
        S.UPDATED_AT,
        COALESCE((SELECT array_agg(X.STATION_ID ORDER BY X.STATION_ID)

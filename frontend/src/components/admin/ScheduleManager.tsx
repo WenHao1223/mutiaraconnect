@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, ChevronDown, Pencil, Search } from "lucide-react";
+import { CalendarClock, ChevronDown, Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +14,7 @@ import { loadAnnouncements, readAnnouncements } from "@/lib/admin/announcements"
 import { loadClosures, readClosures } from "@/lib/admin/closures";
 import {
     createScheduleItem,
+    deleteScheduleItem,
     loadSchedule,
     readSchedule,
     scheduleStatusLabels,
@@ -34,6 +36,7 @@ const emptyForm: ScheduleForm = {
     startsAt: "",
     endsAt: "",
     status: "upcoming",
+    sourceUrl: "",
     stationIds: [],
     closureIds: [],
     announcementIds: [],
@@ -124,6 +127,8 @@ export default function ScheduleManager() {
         })),
     };
 
+    // Station areas, plus any area already in use (e.g. Butterworth) so existing schedules stay editable.
+    const areaOptions = [...new Set([...stations, ...items].map((item) => item.area).filter(Boolean))].sort();
     const areas = [...new Set([
         ...items.map((item) => item.area).filter(Boolean),
         ...(areaFilter === "all" ? [] : [areaFilter]),
@@ -170,6 +175,7 @@ export default function ScheduleManager() {
             startsAt: toLocalInput(item.startsAt),
             endsAt: toLocalInput(item.endsAt),
             status: item.status,
+            sourceUrl: item.sourceUrl ?? "",
             stationIds: [...new Set(item.stationIds ?? [])],
             closureIds: [...new Set(item.closureIds ?? [])],
             announcementIds: [...new Set(item.announcementIds ?? [])],
@@ -182,6 +188,18 @@ export default function ScheduleManager() {
         });
     }
 
+    async function handleDelete(item: ConstructionSchedule) {
+        try {
+            await deleteScheduleItem(item.id);
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not delete the schedule.");
+            return;
+        }
+        if (editingId === item.id) resetForm();
+        setItems(readSchedule());
+        toast.success("Schedule deleted.");
+    }
+
     async function submit(event: FormEvent) {
         event.preventDefault();
         if (!form.title.trim() || !form.area.trim() || !form.startsAt || !form.endsAt) {
@@ -192,6 +210,10 @@ export default function ScheduleManager() {
         const end = new Date(`${form.endsAt}+08:00`).getTime();
         if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
             toast.error("The end date and time must be after the start.");
+            return;
+        }
+        if (form.status === "completed" && start > new Date().getTime()) {
+            toast.error("Work that has not started yet cannot be completed.");
             return;
         }
         // Re-read the available records so deleted links cannot be saved from a stale form.
@@ -217,7 +239,8 @@ export default function ScheduleManager() {
                 ? existing.startsAt : toIso(form.startsAt),
             endsAt: existing && form.endsAt === toLocalInput(existing.endsAt)
                 ? existing.endsAt : toIso(form.endsAt),
-            status: form.status,
+            status: form.status === "completed" ? "completed" : "upcoming",
+            sourceUrl: form.sourceUrl.trim(),
             stationIds: [...new Set(form.stationIds)],
             closureIds: [...new Set(form.closureIds)],
             announcementIds: [...new Set(selectedAnnouncementIds)],
@@ -267,14 +290,25 @@ export default function ScheduleManager() {
                             </div>
                             <div>
                                 <Label htmlFor="schedule-area">Area / corridor</Label>
-                                <Input id="schedule-area" className="mt-1.5" value={form.area}
-                                    onChange={(event) => set({ area: event.target.value })} required />
+                                <Select value={form.area} onValueChange={(area) => set({ area })}>
+                                    <SelectTrigger id="schedule-area" className="mt-1.5">
+                                        <SelectValue placeholder="Select an area" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {areaOptions.map((area) => <SelectItem key={area} value={area}>{area}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div>
                                 <Label htmlFor="schedule-description">Description</Label>
                                 <Textarea id="schedule-description" className="mt-1.5" rows={3}
                                     value={form.description}
                                     onChange={(event) => set({ description: event.target.value })} />
+                            </div>
+                            <div>
+                                <Label htmlFor="schedule-source">Link to MRT Corp's notice (optional)</Label>
+                                <Input id="schedule-source" type="url" className="mt-1.5" placeholder="https://www.mymrt.com.my/…"
+                                    value={form.sourceUrl} onChange={(event) => set({ sourceUrl: event.target.value })} />
                             </div>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="min-w-0">
@@ -291,16 +325,14 @@ export default function ScheduleManager() {
                                 </div>
                             </div>
                             <div>
-                                <Label htmlFor="schedule-status">Status</Label>
-                                <Select value={form.status}
-                                    onValueChange={(value) => set({ status: value as ScheduleStatus })}>
-                                    <SelectTrigger id="schedule-status" className="mt-1.5"><SelectValue /></SelectTrigger>
-                                    <SelectContent>
-                                        {(["upcoming", "ongoing", "completed"] as const).map((status) => (
-                                            <SelectItem key={status} value={status}>{scheduleStatusLabels[status]}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <Label htmlFor="schedule-completed" className="flex items-center gap-2">
+                                    <Checkbox id="schedule-completed" checked={form.status === "completed"}
+                                        onCheckedChange={(checked) => set({ status: checked ? "completed" : "upcoming" })} />
+                                    This work is completed
+                                </Label>
+                                <p className="mt-1.5 text-xs text-muted-foreground">
+                                    Until you tick this, the status follows the dates: Upcoming, Ongoing, then Delayed after the end date.
+                                </p>
                             </div>
                             <fieldset className="space-y-3 border-t pt-4">
                                 <legend className="px-1 text-sm font-semibold">Linked records</legend>
@@ -350,7 +382,7 @@ export default function ScheduleManager() {
                             <SelectTrigger aria-label="Filter schedules by status"><SelectValue /></SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">All statuses</SelectItem>
-                                {(["upcoming", "ongoing", "completed"] as const).map((status) => (
+                                {(["upcoming", "ongoing", "delayed", "completed"] as const).map((status) => (
                                     <SelectItem key={status} value={status}>{scheduleStatusLabels[status]}</SelectItem>
                                 ))}
                             </SelectContent>
@@ -406,11 +438,37 @@ export default function ScheduleManager() {
                                 <span className="text-xs text-muted-foreground">
                                     {item.closureIds?.length ?? 0} closure/access links · {item.announcementIds?.length ?? 0} announcement links
                                 </span>
-                                <Button type="button" variant="outline" size="sm"
-                                    aria-label={`Edit ${item.title}`} disabled={editingId === item.id}
-                                    onClick={() => editSchedule(item)}>
-                                    <Pencil className="size-3.5" aria-hidden /> {editingId === item.id ? "Editing" : "Edit"}
-                                </Button>
+                                <div className="flex gap-2">
+                                    <Button type="button" variant="outline" size="sm"
+                                        aria-label={`Edit ${item.title}`} disabled={editingId === item.id}
+                                        onClick={() => editSchedule(item)}>
+                                        <Pencil className="size-3.5" aria-hidden /> {editingId === item.id ? "Editing" : "Edit"}
+                                    </Button>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button type="button" variant="outline" size="sm" aria-label={`Delete ${item.title}`}
+                                                className="text-destructive hover:text-destructive">
+                                                <Trash2 className="size-3.5" aria-hidden /> Delete
+                                            </Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle>Delete this schedule?</AlertDialogTitle>
+                                                <AlertDialogDescription>
+                                                    "{item.title}" will be removed for everyone. This can't be undone. Linked stations,
+                                                    access notices and announcements stay. If the work is finished, mark it completed instead.
+                                                </AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                                <AlertDialogAction onClick={() => handleDelete(item)}
+                                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                                                    Delete
+                                                </AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
+                                </div>
                             </div>
                         </article>
                     ))}

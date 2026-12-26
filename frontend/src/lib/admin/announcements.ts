@@ -86,6 +86,7 @@ export interface NewAnnouncementInput {
     type: Announcement["type"];
     area?: string;
     pinned?: boolean;
+    sourceUrl?: string;
     sourceClosureId?: string;
 }
 
@@ -104,6 +105,7 @@ export async function publishAnnouncement(
         type: input.type,
         area: input.area?.trim() || undefined,
         pinned: Boolean(input.pinned),
+        sourceUrl: input.sourceUrl?.trim() || undefined,
         sourceClosureId: input.sourceClosureId,
         actor: _actor?.trim() || undefined,
     });
@@ -116,6 +118,12 @@ export async function toggleAnnouncementPin(id: string): Promise<void> {
     const target = announcementsCache.find((item) => item.id === id);
     if (!target) return;
     await apiPatch<void>(`/announcements/${encodeURIComponent(id)}/pin`, { pinned: !target.pinned });
+    await loadAnnouncements();
+}
+
+/** Set, change or clear (blank) the link to MRT Corp's notice. */
+export async function saveAnnouncementSource(id: string, sourceUrl: string): Promise<void> {
+    await apiPatch<void>(`/announcements/${encodeURIComponent(id)}/source`, { sourceUrl: sourceUrl.trim() });
     await loadAnnouncements();
 }
 

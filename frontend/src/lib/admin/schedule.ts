@@ -5,7 +5,7 @@ import {
     normalizeSchedule,
     readScheduleRecords,
 } from "@/lib/admin/scheduleRecords";
-import { apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { tone } from "@/lib/tones";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
@@ -16,12 +16,14 @@ import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 export const scheduleStatusLabels: Record<ScheduleStatus, string> = {
     ongoing: "Ongoing Works",
     upcoming: "Upcoming",
+    delayed: "Delayed",
     completed: "Completed",
 };
 
 export const scheduleStatusTone: Record<ScheduleStatus, string> = {
     upcoming: tone.info,
     ongoing: tone.warning,
+    delayed: tone.danger,
     completed: tone.success,
 };
 
@@ -44,6 +46,7 @@ export interface NewScheduleInput
     startsAt: string;
     endsAt: string;
     status: ScheduleStatus;
+    sourceUrl?: string;
 }
 
 export async function createScheduleItem(
@@ -57,6 +60,7 @@ export async function createScheduleItem(
         startsAt: input.startsAt,
         endsAt: input.endsAt,
         status: input.status,
+        sourceUrl: input.sourceUrl?.trim(),
         stationIds: [...new Set(input.stationIds ?? [])],
         closureIds: [...new Set(input.closureIds ?? [])],
         announcementIds: [...new Set(input.announcementIds ?? [])],
@@ -79,6 +83,7 @@ export async function updateScheduleItem(
         startsAt: patch.startsAt,
         endsAt: patch.endsAt,
         status: patch.status,
+        sourceUrl: patch.sourceUrl?.trim(),
         stationIds: patch.stationIds,
         closureIds: patch.closureIds,
         announcementIds: patch.announcementIds,
@@ -86,4 +91,9 @@ export async function updateScheduleItem(
     });
     await Promise.all([fetchScheduleRecords(), fetchClosureRecords(), loadAnnouncements()]);
     if (options.notify !== false) notifyAnnouncementsChanged();
+}
+
+export async function deleteScheduleItem(id: string): Promise<void> {
+    await apiDelete(`/schedules/${encodeURIComponent(id)}`);
+    await loadSchedule();
 }

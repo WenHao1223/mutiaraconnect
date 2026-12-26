@@ -22,11 +22,13 @@ export interface LrtStation {
     line: LrtLineSegment;
     zone: "South Island & Reclamation" | "Bayan Lepas & Airport" | "Gelugor & Jelutong" | "George Town Core" | "Seberang Perai Cross-Channel";
     area: string;
-    structureType: "Elevated" | "Elevated Interchange";
+    structureType: "Elevated" | "Elevated (provisional)" | "Elevated Interchange";
     status: StationConstructionStatus;
-    progress: number;
+    /** Latest works, in the words of a published update. */
     currentPhase: string;
-    targetCompletion: string;
+    /** Date of that update (YYYY-MM-DD) and where it was published. */
+    worksUpdatedOn: string;
+    worksSourceUrl: string;
     description: string;
     landmark: string;
     facilities: StationFacility[];

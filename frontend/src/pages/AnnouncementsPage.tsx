@@ -673,21 +673,20 @@ function AnnouncementCard({ item, rowKey, isUnread, expanded, onToggleExpanded, 
                     <ChevronDown className={cn("size-4 transition-transform motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
                 </button>
             )}
-            {/* On mobile, a collapsed long card keeps only the letter button in this footer. */}
-            <div className={cn("flex flex-col gap-3 border-t pt-3", showToggle ? "mt-1" : "mt-4", collapsedOnMobile && !item.letterUrl && "hidden md:flex")}>
+            {/* On mobile, a collapsed long card keeps only the MRT Corp notice button in this footer. */}
+            <div className={cn("flex flex-col gap-3 border-t pt-3", showToggle ? "mt-1" : "mt-4", collapsedOnMobile && !item.sourceUrl && "hidden md:flex")}>
                 {item.createdBy && <p className={cn("text-xs leading-relaxed text-muted-foreground", collapsedOnMobile && "hidden md:block")}>Published by <span className="font-medium text-foreground">{item.createdBy}</span></p>}
                 <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4">
-                    {item.letterUrl && (
+                    {item.sourceUrl && (
                         <Button asChild variant="outline" size="sm" className="min-h-11 w-full sm:w-auto md:min-h-9">
                             <a
-                                href={item.letterUrl}
+                                href={item.sourceUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label={`View official letter: ${item.title} (PDF, opens in a new tab)`}
+                                aria-label={`View MRT Corp notice: ${item.title} (opens in a new tab)`}
                             >
                                 <FileText aria-hidden />
-                                View official letter
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold leading-none text-muted-foreground">PDF</span>
+                                View MRT Corp notice
                                 <ExternalLink className="text-muted-foreground" aria-hidden />
                             </a>
                         </Button>

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiPatch } from "@/lib/api";
 import { distanceInKm } from "@/lib/maps/geo";
 import type { Coordinates } from "@/lib/maps/maps";
 import type { LrtLineInfo, LrtLineSegment, LrtStation } from "@/types/lrt";
@@ -8,10 +8,12 @@ import type { LrtLineInfo, LrtLineSegment, LrtStation } from "@/types/lrt";
 export const LRT_LINES: LrtLineInfo[] = [];
 let stationsCache: LrtStation[] = [];
 let loaded = false;
+let version = 0;
 let loadingPromise: Promise<{ lines: LrtLineInfo[]; stations: LrtStation[] }> | null = null;
 const listeners = new Set<() => void>();
 
 function emit() {
+    version += 1;
     listeners.forEach((listener) => listener());
 }
 
@@ -46,14 +48,18 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
     return loadingPromise;
 }
 
+/** Admin: save a station's latest works, then reload so every page shows them. */
+export async function updateStationWorks(
+    id: string,
+    works: Pick<LrtStation, "status" | "currentPhase" | "worksUpdatedOn" | "worksSourceUrl">,
+): Promise<void> {
+    await apiPatch<void>(`/lrt/stations/${encodeURIComponent(id)}`, works);
+    await loadLrtData(true);
+}
+
 /** React hook that keeps consumers updated once LRT data finishes loading. */
 export function useLrtData() {
-    const version = useSyncExternalStore(
-        subscribeLrtData,
-        () => `${LRT_LINES.length}:${stationsCache.length}:${loaded ? 1 : 0}`,
-        () => "0:0:0",
-    );
-    void version;
+    useSyncExternalStore(subscribeLrtData, () => version, () => 0);
     return {
         lines: LRT_LINES,
         stations: stationsCache,
@@ -66,7 +72,7 @@ export function readLrtLines(): LrtLineInfo[] {
     return [...LRT_LINES];
 }
 
-/** Returns all cached LRT stations ordered by station code (S01 -> S20). */
+/** Returns all cached LRT stations ordered by station code (A01, S02 -> S31). */
 export function readLrtStations(): LrtStation[] {
     return [...stationsCache].sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -76,8 +82,8 @@ export function readStationsByLine(line?: LrtLineSegment | "all"): LrtStation[] 
     const all = readLrtStations();
     if (!line || line === "all") return all;
     if (line === "cross_channel") {
-        // Include Macallum (S18) as the interchange origin plus Penang Sentral (S20)
-        return all.filter((station) => station.line === "cross_channel" || station.code === "S18");
+        // Include Macallum as the interchange origin plus the mainland stations
+        return all.filter((station) => station.line === "cross_channel" || station.id === "st-macallum");
     }
     return all.filter((station) => station.line === line);
 }

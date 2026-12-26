@@ -195,18 +195,15 @@ function LrtLines({ lines }: { lines: LrtLinePath[] }) {
     return null;
 }
 
-/** What the station popup shows: build status, progress, landmark, and a link to its details. */
+/** What the station popup shows: build status, latest works, landmark, and a link to its details. */
 function StationCard({ station }: { station: LrtStation }) {
     const status = STATION_STATUS[station.status];
     return (
         <div className="w-60 space-y-2 text-sm text-foreground">
             <p className="flex items-center gap-1.5 text-xs font-medium">
                 <span className="size-2 rounded-full" style={{ backgroundColor: status.color }} aria-hidden />
-                {status.label} · {station.progress}%
+                {status.label}
             </p>
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                <div className="h-full rounded-full" style={{ width: `${station.progress}%`, backgroundColor: status.color }} />
-            </div>
             <p className="text-xs text-muted-foreground">{station.currentPhase}</p>
             {station.landmark && <p className="text-xs">Near {station.landmark}</p>}
             <Link

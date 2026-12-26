@@ -27,7 +27,7 @@ const ROUTE = [
     `H ${LEFT}`,
 ].join(" ");
 
-/** How far the cross-channel stop sits off the line, in the same units. */
+/** The gap between stops on the cross-channel branch, in the same units. */
 const BRANCH_LENGTH = 110;
 
 /** How long the line takes to draw, and how long the train takes to run the route. */
@@ -51,6 +51,9 @@ function sideOf(x: number, y: number): Side {
     return Math.abs(x) > Math.abs(y) ? (x > 0 ? "right" : "left") : y > 0 ? "bottom" : "top";
 }
 
+/** Stations that MRT Corp marks as provisional on its map. */
+const isProvisional = (station: LrtStation) => station.structureType === "Elevated (provisional)";
+
 /** Each station's ring and its fill on hover, in the colour of its construction status. */
 const ring: Record<StationConstructionStatus, string> = {
     upcoming: "border-info group-hover:bg-info group-hover:text-info-foreground",
@@ -70,9 +73,8 @@ const statuses: StationConstructionStatus[] = ["upcoming", "ongoing", "completed
 /**
  * The Mutiara Line as a transit diagram: every station on one route, in its construction status
  * colour. When it scrolls into view the line draws from the first station to the last, each
- * station appears as the line reaches it, then a train runs the route. Hovering a station shows
- * its progress; clicking opens a summary anchored to that station. Everything is laid out from
- * the station list, and holds still for people who ask for reduced motion.
+ * station appears as the line reaches it, then a train runs the route. Clicking a station
+ * opens a summary with its latest works, anchored to it. Everything is laid out from the station list, and holds still for people who ask for reduced motion.
  */
 export default function LrtRouteDiagram() {
     const { stations } = useLrtData();
@@ -85,11 +87,11 @@ export default function LrtRouteDiagram() {
     const frameRef = useRef<HTMLDivElement>(null);
     const routeRef = useRef<SVGPathElement>(null);
     const [stops, setStops] = useState<Stop[]>([]);
-    const [spur, setSpur] = useState<{ from: Stop; stop: Stop }>();
+    const [spur, setSpur] = useState<{ from: Stop; stops: Stop[] }>();
     const [shown, setShown] = useState(reduced);
     const [running, setRunning] = useState(false);
     // Place the stations evenly along the line, with each name on the side facing away from it.
-    // The cross-channel station hangs off the station it branches from, towards the inside.
+    // The cross-channel stations hang off the station they branch from, towards the inside.
     useLayoutEffect(() => {
         const route = routeRef.current;
         if (!route) return;
@@ -107,21 +109,22 @@ export default function LrtRouteDiagram() {
         setStops(placed);
 
         const [joint] = branch.filter((station) => station.line === "island_mainline");
-        const [spurStation] = branch.filter((station) => station.line === "cross_channel");
+        const spurStations = branch.filter((station) => station.line === "cross_channel");
         const from = placed.find((stop) => stop.station.id === joint?.id);
-        if (from && spurStation) {
+        if (from && spurStations.length > 0) {
             const inward = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] }[
                 from.side
             ];
             setSpur({
                 from,
-                stop: {
-                    station: spurStation,
-                    x: from.x + inward[0] * BRANCH_LENGTH,
-                    y: from.y + inward[1] * BRANCH_LENGTH,
-                    side: sideOf(inward[0], inward[1]),
-                    along: Math.min(1, from.along + 0.04),
-                },
+                stops: spurStations.map((station, index): Stop => ({
+                    station,
+                    x: from.x + inward[0] * BRANCH_LENGTH * (index + 1),
+                    y: from.y + inward[1] * BRANCH_LENGTH * (index + 1),
+                    // Beside the branch, so the name never sits on the line to the next stop.
+                    side: inward[0] === 0 ? "right" : "bottom",
+                    along: Math.min(1, from.along + 0.04 * (index + 1)),
+                })),
             });
         }
     }, [stations, branch]);
@@ -160,7 +163,7 @@ export default function LrtRouteDiagram() {
         >
             <button
                 type="button"
-                aria-label={`${station.code} ${station.name}, ${scheduleStatusLabels[station.status]}, ${station.progress}% done`}
+                aria-label={`${station.code} ${station.name}, ${scheduleStatusLabels[station.status]}`}
                 className={cn(
                     "group absolute z-10 cursor-pointer -translate-x-1/2 -translate-y-1/2 transition duration-300 focus-visible:outline-none motion-reduce:transition-none",
                     shown ? "scale-100 opacity-100" : "scale-50 opacity-0",
@@ -186,6 +189,7 @@ export default function LrtRouteDiagram() {
                     )}
                 >
                     {station.name}
+                    {isProvisional(station) && " (Provisional)"}
                 </span>
             </button>
         </StationDetailsDialog>
@@ -228,7 +232,7 @@ export default function LrtRouteDiagram() {
                     </li>
                 )}
                 <li className="ml-auto text-xs text-muted-foreground">
-                    Pick a station for its progress
+                    Pick a station for its latest works
                 </li>
             </ul>
 
@@ -266,12 +270,12 @@ export default function LrtRouteDiagram() {
                             <line
                                 x1={spur.from.x}
                                 y1={spur.from.y}
-                                x2={spur.stop.x}
-                                y2={spur.stop.y}
+                                x2={spur.stops[spur.stops.length - 1].x}
+                                y2={spur.stops[spur.stops.length - 1].y}
                                 className="stroke-primary transition-opacity duration-300 motion-reduce:transition-none"
                                 strokeWidth="5"
                                 strokeDasharray="10 8"
-                                style={{ opacity: shown ? 1 : 0, ...delay(spur.stop.along) }}
+                                style={{ opacity: shown ? 1 : 0, ...delay(spur.stops[0].along) }}
                             />
                         )}
                         {/* The train, running the whole route once the line is drawn. */}
@@ -304,7 +308,7 @@ export default function LrtRouteDiagram() {
                     </svg>
 
                     {stops.map(renderStop)}
-                    {spur && renderStop(spur.stop)}
+                    {spur?.stops.map(renderStop)}
                 </div>
             </div>
 
@@ -312,7 +316,7 @@ export default function LrtRouteDiagram() {
     );
 }
 
-/** One station on the narrow-screen list: its code ring, name, and progress written out. */
+/** One station on the narrow-screen list: its code ring, name, and construction status. */
 function StationRow({ station }: { station: LrtStation }) {
     return (
         <StationDetailsDialog station={station}>
@@ -331,7 +335,8 @@ function StationRow({ station }: { station: LrtStation }) {
                 <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{station.name}</span>
                     <span className="block text-xs text-muted-foreground">
-                        {scheduleStatusLabels[station.status]} · {station.progress}%
+                        {scheduleStatusLabels[station.status]}
+                        {isProvisional(station) && " · Provisional"}
                     </span>
                 </span>
             </button>
@@ -341,12 +346,12 @@ function StationRow({ station }: { station: LrtStation }) {
 
 /**
  * The same line top to bottom for phones and tablets, where the loop would be too small to read.
- * The cross-channel station hangs off the station it branches from on a dashed line.
+ * The cross-channel stations hang off the station they branch from on dashed lines.
  */
 function StationList({ stations, branch }: { stations: LrtStation[]; branch: LrtStation[] }) {
     const main = stations.filter((station) => station.line === "island_mainline");
     const joint = branch.find((station) => station.line === "island_mainline");
-    const spurStation = branch.find((station) => station.line === "cross_channel");
+    const spurStations = branch.filter((station) => station.line === "cross_channel");
 
     return (
         <ol className="relative mt-4 lg:hidden">
@@ -358,15 +363,15 @@ function StationList({ stations, branch }: { stations: LrtStation[]; branch: Lrt
             {main.map((station) => (
                 <li key={station.id}>
                     <StationRow station={station} />
-                    {spurStation && station.id === joint?.id && (
-                        <div className="ml-[18px] flex items-center">
+                    {station.id === joint?.id && spurStations.map((spurStation) => (
+                        <div key={spurStation.id} className="ml-[18px] flex items-center">
                             <span
                                 className="w-6 border-t-[3px] border-dashed border-primary"
                                 aria-hidden
                             />
                             <StationRow station={spurStation} />
                         </div>
-                    )}
+                    ))}
                 </li>
             ))}
         </ol>

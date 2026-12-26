@@ -5,9 +5,7 @@
   "scripts": {
     "build:upload": "node build-upload-snippets.js",
     "db:local": "node run-snippets.js local",
-    "db:prod": "node run-snippets.js prod",
-    "upload:letters:local": "node upload-letters.js local",
-    "upload:letters:prod": "node upload-letters.js prod"
+    "db:prod": "node run-snippets.js prod"
   },
   "dependencies": {
     "pg": "^8.23.1"

@@ -6,7 +6,6 @@ Helper scripts for the SQL files in [`../supabase/snippets/`](../supabase/snippe
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `run-snippets.js`          | Runs the snippet files against a database, in order.                                                                            |
 | `build-upload-snippets.js` | Builds `upload-snippets-inline.js`, which you paste into the browser to save the snippets in the Supabase dashboard SQL editor. |
-| `upload-letters.js`        | Uploads the announcement letter PDFs in `frontend/src/data/letters` to the `announcement-letters` Storage bucket.              |
 | `env.js`                   | Shared `.env` loader used by the scripts.                                                                                       |
 
 ## Setup
@@ -24,10 +23,7 @@ Copy-Item .env.example .env   # then fill in the values
 | Variable           | Used for                                            |
 | ------------------ | --------------------------------------------------- |
 | `LOCAL_DB_URL`          | Postgres URL of the local Supabase stack (`local`).                    |
-| `LOCAL_API_URL`         | Storage API URL of the local stack; defaults to `http://127.0.0.1:54351`. |
-| `LOCAL_SERVICE_ROLE_KEY`| Local service-role key for `upload-letters.js local` (`supabase status`). |
 | `PROD_PROJECT_REF`      | Hosted project ref for `prod`.                                         |
-| `PROD_SERVICE_ROLE_KEY` | Hosted service-role key for `upload-letters.js prod`. Keep it secret.  |
 
 ## Run the snippets against a database
 
@@ -64,23 +60,6 @@ Things to know:
 - **Demo accounts on prod.** `7-insert-data` is part of the default run; add `--no-seed` if you do not want the demo logins there.
 
 Local runs connect with the `pg` client. Hosted runs go through `supabase db query --remote=<ref>`.
-
-## Upload the announcement letter PDFs
-
-The bucket and its policies are created by `8-storage.sql`, but SQL cannot upload
-files. `upload-letters.js` sends each PDF in `frontend/src/data/letters` through the
-Storage API with the service-role key, renaming `letter-AN-101.pdf` to `AN-101.pdf`
-to match `ANNOUNCEMENTS.LETTER_PATH` in `7-insert-data.sql` (existing files are
-overwritten). Run it after `8-storage.sql`:
-
-```powershell
-node upload-letters.js local                  # local Supabase stack
-node upload-letters.js prod                   # hosted prod project
-node upload-letters.js prod --project <ref>   # any hosted project by ref
-node upload-letters.js local --dry-run        # list files, upload nothing
-```
-
-Also available as `npm run upload:letters:local` and `npm run upload:letters:prod`.
 
 ## Save the snippets in the Supabase dashboard
 

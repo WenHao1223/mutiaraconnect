@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import { authDb, requireAuth } from "../middleware/auth.js";
-import { HttpError, parseBody, throwIfError } from "../lib/http.js";
+import { HttpError, parseBody, sourceUrlField, throwIfError } from "../lib/http.js";
 import { mapAnnouncement, type DbAnnouncementFeedRow } from "../mappers.js";
 
 export const announcementsRouter = Router();
 
 const FEED_SELECT =
-    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path, closure_state, read_at, is_read";
+    "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, source_url, closure_state, read_at, is_read";
 
 const announcementType = z.enum(["closure", "construction", "general"]);
 
@@ -17,11 +17,13 @@ const publishSchema = z.object({
     type: announcementType,
     area: z.string().trim().max(120).optional(),
     pinned: z.boolean().optional(),
+    sourceUrl: sourceUrlField.optional(),
     sourceClosureId: z.string().trim().min(1).max(100).optional(),
     actor: z.string().trim().max(120).optional(),
 });
 
 const pinSchema = z.object({ pinned: z.boolean() });
+const sourceSchema = z.object({ sourceUrl: sourceUrlField });
 const readSchema = z.object({ announcementId: z.string().min(1).max(100) });
 const readAllSchema = z.object({ ids: z.array(z.string().min(1).max(100)).max(1000).optional() });
 const syncClosureSchema = z.object({
@@ -75,9 +77,10 @@ announcementsRouter.post("/", async (req, res) => {
             pinned: Boolean(input.pinned),
             created_by_label: input.actor || "",
             source_closure_id: input.sourceClosureId ?? null,
+            source_url: input.sourceUrl || null,
         })
         .select(
-            "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, letter_path",
+            "announcement_id, title, body, type, area, pinned, published_at, updated_at, created_by_label, source_closure_id, source_url",
         )
         .single();
     throwIfError(error, "Could not publish announcement.");
@@ -93,6 +96,21 @@ announcementsRouter.patch("/:id/pin", async (req, res) => {
         .update({ pinned: body.pinned })
         .eq("announcement_id", req.params.id);
     throwIfError(error, "Could not update announcement pin status.");
+    res.status(204).end();
+});
+
+/** PATCH /api/announcements/:id/source — set, change or clear (blank) the link to MRT Corp's notice. */
+announcementsRouter.patch("/:id/source", async (req, res) => {
+    const auth = requireAuth(req);
+    const body = parseBody(sourceSchema, req.body);
+    const { data, error } = await auth.db
+        .from("announcements")
+        .update({ source_url: body.sourceUrl || null })
+        .eq("announcement_id", req.params.id)
+        .select("announcement_id")
+        .maybeSingle();
+    throwIfError(error, "Could not update the link.");
+    if (!data) throw new HttpError(404, "Announcement not found, or you cannot edit it.", "NOT_FOUND");
     res.status(204).end();
 });
 
