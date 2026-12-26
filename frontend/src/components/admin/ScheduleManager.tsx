@@ -124,6 +124,8 @@ export default function ScheduleManager() {
         })),
     };
 
+    // Station areas, plus any area already in use (e.g. Butterworth) so existing schedules stay editable.
+    const areaOptions = [...new Set([...stations, ...items].map((item) => item.area).filter(Boolean))].sort();
     const areas = [...new Set([
         ...items.map((item) => item.area).filter(Boolean),
         ...(areaFilter === "all" ? [] : [areaFilter]),
@@ -267,8 +269,14 @@ export default function ScheduleManager() {
                             </div>
                             <div>
                                 <Label htmlFor="schedule-area">Area / corridor</Label>
-                                <Input id="schedule-area" className="mt-1.5" value={form.area}
-                                    onChange={(event) => set({ area: event.target.value })} required />
+                                <Select value={form.area} onValueChange={(area) => set({ area })}>
+                                    <SelectTrigger id="schedule-area" className="mt-1.5">
+                                        <SelectValue placeholder="Select an area" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {areaOptions.map((area) => <SelectItem key={area} value={area}>{area}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
                             </div>
                             <div>
                                 <Label htmlFor="schedule-description">Description</Label>
