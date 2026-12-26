@@ -11,6 +11,7 @@ import {
     readReadAnnouncementIds,
     subscribeAnnouncements,
 } from "@/lib/admin/announcements";
+import { useAuth } from "@/lib/auth/auth";
 import { useSettings } from "@/lib/settings/settings";
 import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
@@ -19,6 +20,7 @@ import { announcementUrl } from "@/lib/announcementLinks";
 export default function AnnouncementsBell({ items }: { items: Announcement[] }) {
     const [open, setOpen] = useState(false);
     const [readIds, setReadIds] = useState<string[]>(() => readReadAnnouncementIds());
+    const { user } = useAuth();
     const { notificationsEnabled } = useSettings();
     const navigate = useNavigate();
 
@@ -28,7 +30,8 @@ export default function AnnouncementsBell({ items }: { items: Announcement[] }) 
         });
     }, []);
 
-    const unreadCount = items.filter((item) => !readIds.includes(item.id)).length;
+    // Guests have no saved read marks, so nothing counts as unread for them.
+    const unreadCount = user ? items.filter((item) => !readIds.includes(item.id)).length : 0;
     // Paused notifications hide the badge; the list itself is still readable.
     const badgeCount = notificationsEnabled ? unreadCount : 0;
 
@@ -85,7 +88,7 @@ export default function AnnouncementsBell({ items }: { items: Announcement[] }) 
                         <li key={item.id}>
                             <AnnouncementItem
                                 announcement={item}
-                                isUnread={!readIds.includes(item.id)}
+                                isUnread={Boolean(user) && !readIds.includes(item.id)}
                                 onRead={() => handleReadItem(item.id)}
                             />
                         </li>
