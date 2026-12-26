@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, ChevronDown, Pencil, Search, Trash2 } from "lucide-react";
+import { CalendarClock, ChevronDown, Download, Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +56,9 @@ const formatDate = (iso: string) => new Date(iso).toLocaleString("en-MY", {
     hour: "numeric",
     minute: "2-digit",
 });
+
+/** One CSV cell. The leading quote stops spreadsheet apps from running text such as "=1+1" as a formula. */
+const csvCell = (value: string) => `"${value.replace(/^(?=[=+\-@\t\r])/, "'").replace(/"/g, '""')}"`;
 
 interface RelationshipOption {
     id: string;
@@ -145,6 +148,26 @@ export default function ScheduleManager() {
     });
     const hasFilters = Boolean(query || statusFilter !== "all" || areaFilter !== "all");
     const editingHidden = editingId && !filteredItems.some((item) => item.id === editingId);
+
+    // Downloads what the list shows, so the filters decide what goes into the file.
+    const exportCsv = () => {
+        const rows = filteredItems.map((item) => [
+            item.id, item.title, item.description, item.area,
+            (item.stationIds ?? []).map((id) => options.stationIds.find((station) => station.id === id)?.label ?? id).join("; "),
+            toLocalInput(item.startsAt).slice(0, 16).replace("T", " "),
+            toLocalInput(item.endsAt).slice(0, 16).replace("T", " "),
+            scheduleStatusLabels[item.status], item.sourceUrl ?? "",
+        ]);
+        const header = ["Reference", "Title", "Description", "Area", "Stations", "Starts (MYT)", "Ends (MYT)", "Status", "MRT Corp notice"];
+        // The first character tells Excel the file is UTF-8, so dashes and accents show correctly.
+        const text = `\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
+        const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "construction-schedules.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+    };
 
     const set = (patch: Partial<ScheduleForm>) => setForm((current) => ({ ...current, ...patch }));
 
@@ -363,9 +386,15 @@ export default function ScheduleManager() {
 
             <Card className="flex h-[min(42rem,85dvh)] min-h-0 min-w-0 flex-col overflow-hidden lg:h-auto">
                 <CardHeader className="shrink-0 space-y-4 border-b">
-                    <div className="space-y-1.5">
-                        <CardTitle className="text-lg">Construction schedules</CardTitle>
-                        <CardDescription>Find a work package and select Edit to update its details or links.</CardDescription>
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1.5">
+                            <CardTitle className="text-lg">Construction schedules</CardTitle>
+                            <CardDescription>Find a work package and select Edit to update its details or links.</CardDescription>
+                        </div>
+                        <Button type="button" variant="outline" size="sm" className="shrink-0"
+                            disabled={filteredItems.length === 0} onClick={exportCsv}>
+                            <Download aria-hidden />Export CSV
+                        </Button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                         <div className="relative col-span-2">
