@@ -5,7 +5,6 @@ import MapsLink from "@/components/custom/MapsLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { scheduleStatusLabels, scheduleStatusTone } from "@/lib/admin/schedule";
 import ClosureNotice from "@/components/construction/ClosureNotice";
@@ -13,6 +12,7 @@ import { useConstructionData } from "@/hooks/use-construction-data";
 import { announcementUrl } from "@/lib/announcementLinks";
 import { stationRelations } from "@/lib/constructionRelations";
 import { useLrtData } from "@/lib/lrt/stations";
+import { formatDate } from "@/lib/tickets/tickets";
 import { PATHS } from "@/routes";
 import type { LrtLineSegment, LrtStation, StationConstructionStatus } from "@/types/lrt";
 
@@ -59,9 +59,7 @@ export default function ConstructionInfoPage() {
     const pageCount = Math.ceil(filteredStations.length / PAGE_SIZE);
     const shownStations = filteredStations.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     const activeCount = stations.filter((station) => station.status === "ongoing").length;
-    const averageProgress = stations.length
-        ? Math.round(stations.reduce((sum, station) => sum + station.progress, 0) / stations.length)
-        : 0;
+    const latestUpdate = stations.map((station) => station.worksUpdatedOn).sort().at(-1);
 
     function selectStation(station?: LrtStation) {
         setSearchParams((previous) => {
@@ -88,7 +86,7 @@ export default function ConstructionInfoPage() {
                     <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
                         <div>
                             <h1 className="text-2xl font-bold tracking-tight text-primary sm:text-3xl">Station construction</h1>
-                            <p className="mt-2 text-sm text-muted-foreground">Check progress, planned facilities, and works near your station.</p>
+                            <p className="mt-2 text-sm text-muted-foreground">Check the latest works, planned facilities, and notices near your station.</p>
                         </div>
                         <Link to={PATHS.home} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
                             View route map <ArrowUpRight className="size-4" aria-hidden />
@@ -110,7 +108,7 @@ export default function ConstructionInfoPage() {
                         <dl className="grid grid-cols-3 divide-x rounded-xl border bg-card py-4 text-center">
                             <div className="px-2"><dd className="text-xl font-bold text-primary">{stations.length}</dd><dt className="mt-1 text-xs text-muted-foreground">Stations</dt></div>
                             <div className="px-2"><dd className="text-xl font-bold text-primary">{activeCount}</dd><dt className="mt-1 text-xs text-muted-foreground">Ongoing works</dt></div>
-                            <div className="px-2"><dd className="text-xl font-bold text-primary">{averageProgress}%</dd><dt className="mt-1 text-xs text-muted-foreground">Average progress</dt></div>
+                            <div className="px-2"><dd className="text-xl font-bold text-primary">{latestUpdate ? formatDate(latestUpdate) : "–"}</dd><dt className="mt-1 text-xs text-muted-foreground">Latest update</dt></div>
                         </dl>
 
                         <div>
@@ -178,13 +176,8 @@ export default function ConstructionInfoPage() {
                                                     <span className="shrink-0 rounded-md bg-primary/10 px-2 py-1 text-xs font-bold text-primary">{station.code}</span>
                                                     <span className="truncate text-sm font-semibold" title={station.name}>{station.name}</span>
                                                 </span>
-                                                <span className="mt-3 flex items-center justify-between gap-2 whitespace-nowrap">
-                                                    <Badge variant="outline" className={scheduleStatusTone[station.status]}>{scheduleStatusLabels[station.status]}</Badge>
-                                                    <span className="text-xs text-muted-foreground">{station.progress}%</span>
-                                                </span>
-                                                <span className="mt-4 block h-1 overflow-hidden rounded-full bg-primary/10" aria-hidden>
-                                                    <span className="block h-full rounded-full bg-primary" style={{ width: `${station.progress}%` }} />
-                                                </span>
+                                                <Badge variant="outline" className={`mt-2 ${scheduleStatusTone[station.status]}`}>{scheduleStatusLabels[station.status]}</Badge>
+                                                <span className="mt-2 block truncate text-xs text-muted-foreground" title={station.currentPhase}>{station.currentPhase}</span>
                                             </span>
                                             <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
                                         </button>
@@ -227,16 +220,12 @@ function StationDetails({ station, headingRef }: { station: LrtStation; headingR
                 <p className="text-sm leading-relaxed">{station.description}</p>
             </header>
             <div className="space-y-6 p-5 sm:p-6">
-                <section aria-label="Construction progress" className="rounded-lg bg-muted/50 p-4">
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                        <h3 className="font-semibold">Civil &amp; structural progress</h3>
-                        <span className="text-lg font-bold text-primary">{station.progress}%</span>
-                    </div>
-                    <Progress value={station.progress} aria-label="Station civil and structural construction progress" className="mt-2 h-2" />
-                    <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <div><dt className="text-xs text-muted-foreground">Current work</dt><dd className="mt-1 leading-relaxed">{station.currentPhase}</dd></div>
-                        <div><dt className="text-xs text-muted-foreground">Target completion</dt><dd className="mt-1 font-medium">{station.targetCompletion}</dd></div>
-                    </dl>
+                <section aria-label="Latest works" className="rounded-lg bg-muted/50 p-4 text-sm">
+                    <h3 className="font-semibold">Latest works</h3>
+                    <p className="mt-2 leading-relaxed">{station.currentPhase}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                        As of {formatDate(station.worksUpdatedOn)} · <a href={station.worksSourceUrl} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Source: MRT Corp</a>
+                    </p>
                 </section>
                 <section aria-label="Planned facilities">
                     <h3 className="text-sm font-semibold">Planned facilities</h3>

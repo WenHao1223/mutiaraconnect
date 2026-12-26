@@ -5,11 +5,11 @@ import { ArrowRight, Navigation, X } from "lucide-react";
 import MapsLink from "@/components/custom/MapsLink";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Progress } from "@/components/ui/progress";
 import { scheduleStatusLabels, scheduleStatusTone } from "@/lib/admin/schedule";
 import { useConstructionData } from "@/hooks/use-construction-data";
 import { stationRelations } from "@/lib/constructionRelations";
 import { timeStatus } from "@/lib/road/closureDisplay";
+import { formatDate } from "@/lib/tickets/tickets";
 import { PATHS } from "@/routes";
 import type { LrtStation } from "@/types/lrt";
 
@@ -66,27 +66,10 @@ export default function StationDetailsDialog({
                         </p>
                     </div>
 
-                    <div className="mt-4">
-                        <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
-                            <span className="text-muted-foreground">Construction progress</span>
-                            <span className="font-semibold tabular-nums text-primary">{station.progress}%</span>
-                        </div>
-                        <Progress
-                            value={station.progress}
-                            aria-label="Station civil and structural construction progress"
-                            className="h-1.5"
-                        />
+                    <div className="mt-4 text-xs">
+                        <p className="text-muted-foreground">Latest works, {formatDate(station.worksUpdatedOn)}</p>
+                        <p className="mt-1 leading-relaxed">{station.currentPhase}</p>
                     </div>
-                    <dl className="mt-3 space-y-3 text-xs">
-                        <div>
-                            <dt className="text-muted-foreground">Current work</dt>
-                            <dd className="mt-1 leading-relaxed">{station.currentPhase}</dd>
-                        </div>
-                        <div className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-                            <dt className="text-muted-foreground">Target completion</dt>
-                            <dd className="font-medium">{station.targetCompletion}</dd>
-                        </div>
-                    </dl>
 
                     {restrictions.length > 0 && <div className="mt-3 rounded-lg border bg-muted/40 p-3 text-xs">
                         <p className="font-semibold">{restrictions.length} related road {restrictions.length === 1 ? "restriction" : "restrictions"}</p>

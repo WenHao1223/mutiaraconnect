@@ -70,9 +70,8 @@ const statuses: StationConstructionStatus[] = ["upcoming", "ongoing", "completed
 /**
  * The Mutiara Line as a transit diagram: every station on one route, in its construction status
  * colour. When it scrolls into view the line draws from the first station to the last, each
- * station appears as the line reaches it, then a train runs the route. Hovering a station shows
- * its progress; clicking opens a summary anchored to that station. Everything is laid out from
- * the station list, and holds still for people who ask for reduced motion.
+ * station appears as the line reaches it, then a train runs the route. Clicking a station
+ * opens a summary with its latest works, anchored to it. Everything is laid out from the station list, and holds still for people who ask for reduced motion.
  */
 export default function LrtRouteDiagram() {
     const { stations } = useLrtData();
@@ -160,7 +159,7 @@ export default function LrtRouteDiagram() {
         >
             <button
                 type="button"
-                aria-label={`${station.code} ${station.name}, ${scheduleStatusLabels[station.status]}, ${station.progress}% done`}
+                aria-label={`${station.code} ${station.name}, ${scheduleStatusLabels[station.status]}`}
                 className={cn(
                     "group absolute z-10 cursor-pointer -translate-x-1/2 -translate-y-1/2 transition duration-300 focus-visible:outline-none motion-reduce:transition-none",
                     shown ? "scale-100 opacity-100" : "scale-50 opacity-0",
@@ -228,7 +227,7 @@ export default function LrtRouteDiagram() {
                     </li>
                 )}
                 <li className="ml-auto text-xs text-muted-foreground">
-                    Pick a station for its progress
+                    Pick a station for its latest works
                 </li>
             </ul>
 
@@ -312,7 +311,7 @@ export default function LrtRouteDiagram() {
     );
 }
 
-/** One station on the narrow-screen list: its code ring, name, and progress written out. */
+/** One station on the narrow-screen list: its code ring, name, and construction status. */
 function StationRow({ station }: { station: LrtStation }) {
     return (
         <StationDetailsDialog station={station}>
@@ -331,7 +330,7 @@ function StationRow({ station }: { station: LrtStation }) {
                 <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{station.name}</span>
                     <span className="block text-xs text-muted-foreground">
-                        {scheduleStatusLabels[station.status]} · {station.progress}%
+                        {scheduleStatusLabels[station.status]}
                     </span>
                 </span>
             </button>

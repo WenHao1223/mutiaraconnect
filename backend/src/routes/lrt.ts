@@ -18,7 +18,7 @@ lrtRouter.get("/", async (req, res) => {
         db
             .from("lrt_stations")
             .select(
-                "station_id, code, name, line_id, zone, area, structure_type, status, progress, current_phase, target_completion, description, landmark, facilities, latitude, longitude, svg_x, svg_y, label_position",
+                "station_id, code, name, line_id, zone, area, structure_type, status, current_phase, works_updated_on, works_source_url, description, landmark, facilities, latitude, longitude, svg_x, svg_y, label_position",
             )
             .order("code", { ascending: true }),
     ]);

@@ -44,9 +44,9 @@ export interface LrtStation {
     area: string;
     structureType: string;
     status: string;
-    progress: number;
     currentPhase: string;
-    targetCompletion: string;
+    worksUpdatedOn: string;
+    worksSourceUrl: string;
     description: string;
     landmark: string;
     facilities: string[];
