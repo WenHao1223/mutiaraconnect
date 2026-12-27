@@ -1,17 +1,23 @@
+import { toast as sonnerToast } from "sonner";
 import { supabase } from "@/lib/supabase";
 
 const configured = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 const API_BASE = (configured || "/api").replace(/\/+$/, "");
 
+let expiredTokenNotified: string | null = null;
+
 export class ApiError extends Error {
     status: number;
     code?: string;
+    /** True when the error was already handled (e.g. expired-session toast shown). */
+    silent: boolean;
 
-    constructor(message: string, status: number, code?: string) {
+    constructor(message: string, status: number, code?: string, silent = false) {
         super(message);
         this.name = "ApiError";
         this.status = status;
         this.code = code;
+        this.silent = silent;
     }
 }
 
@@ -26,6 +32,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     const method = options.method ?? "GET";
     // Public auth endpoints must not inherit a stale saved session token.
     const sendAuth = !path.startsWith("/auth/");
+    let sessionExpired = false;
 
     for (let attempt = 0; ; attempt++) {
         const headers: Record<string, string> = {};
@@ -64,14 +71,28 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
                     : undefined;
 
             // A saved token the backend no longer accepts blocks even public GETs.
-            // Drop the dead session locally; retry loading GETs as a guest only.
-            if (attempt === 0 && response.status === 401 && code === "UNAUTHENTICATED" && token) {
+            // Toast once, drop the dead session locally, and retry GETs as a guest only.
+            if (attempt === 0 && sendAuth && response.status === 401 && code === "UNAUTHENTICATED" && token) {
+                sessionExpired = true;
+                if (expiredTokenNotified !== token) {
+                    expiredTokenNotified = token;
+                    sonnerToast.error(message, {
+                        style: {
+                            backgroundColor: "var(--destructive)",
+                            borderColor: "var(--destructive)",
+                            color: "var(--destructive-foreground)",
+                        },
+                    });
+                }
                 await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
                 token = undefined;
                 if (method === "GET") continue;
+                // The session-expired toast already told the user; avoid duplicate toasts.
+                throw new ApiError("", response.status, code, true);
             }
 
-            throw new ApiError(message, response.status, code);
+            const silent = sessionExpired && response.status === 401;
+            throw new ApiError(silent ? "" : message, response.status, code, silent);
         }
 
         if (response.status === 204) return undefined as T;
@@ -96,6 +117,7 @@ export function apiDelete<T = void>(path: string): Promise<T> {
 }
 
 export function apiErrorMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
+    if (error instanceof ApiError && error.silent) return "";
     if (error instanceof Error && error.message) return error.message;
     return fallback;
 }

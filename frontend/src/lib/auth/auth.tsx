@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { ApiError, apiErrorMessage, apiGet, apiPatch, apiPost } from "@/lib/api";
 import {
     clearLastActivity,

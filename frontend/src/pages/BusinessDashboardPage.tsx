@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { AlertTriangle, BadgeCheck, Clock, ExternalLink, LifeBuoy, MapPin, MessageSquarePlus, Navigation, Store, Ticket as TicketIcon } from "lucide-react";
 import SummaryCard from "@/components/admin/SummaryCard";
 import AccessNotices from "@/components/business/AccessNotices";

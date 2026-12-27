@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, CircleParking, Clock, ExternalLink, Inbox, MapPin, Search, Signpost, Store, Truck, UserRound, X, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import SupportStatusBadge from "@/components/business/SupportStatusBadge";
 import LocationPicker from "@/components/custom/LocationPicker";
 import MapsLink from "@/components/custom/MapsLink";

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, Inbox, Search, UserRound, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import ApplicationDetail from "@/components/business/ApplicationDetail";
 import ApplicationStatusBadge from "@/components/business/ApplicationStatusBadge";
 import BusinessAccountsList from "@/components/business/BusinessAccountsList";

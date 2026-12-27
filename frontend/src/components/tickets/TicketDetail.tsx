@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import LocationPicker from "@/components/custom/LocationPicker";
 import MapsLink from "@/components/custom/MapsLink";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
     AlertDialog,
     AlertDialogAction,

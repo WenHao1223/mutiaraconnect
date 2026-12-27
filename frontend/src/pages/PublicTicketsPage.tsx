@@ -9,7 +9,7 @@ import {
     X,
     type LucideIcon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import FeedbackForm, { type FeedbackFormValues } from "@/components/tickets/FeedbackForm";
 import PublicResolvedTickets from "@/components/tickets/PublicResolvedTickets";
 import RecentTickets from "@/components/tickets/RecentTickets";

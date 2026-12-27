@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { MapPinned } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import RoadPathPicker from "@/components/road/RoadPathPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
