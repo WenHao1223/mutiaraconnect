@@ -44,9 +44,8 @@ export interface LrtStation {
     area: string;
     structureType: string;
     status: string;
-    progress: number;
     currentPhase: string;
-    targetCompletion: string;
+    worksUpdatedOn: string;
     description: string;
     landmark: string;
     facilities: string[];
@@ -111,10 +110,11 @@ export interface ConstructionSchedule {
     area: string;
     startsAt: string;
     endsAt: string;
-    status: "upcoming" | "ongoing" | "completed";
+    status: "upcoming" | "ongoing" | "delayed" | "completed";
     stationIds?: string[];
     closureIds?: string[];
     announcementIds?: string[];
+    letterUrl?: string;
     updatedBy: string;
     updatedAt: string;
 }

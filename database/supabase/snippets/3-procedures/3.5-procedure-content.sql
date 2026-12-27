@@ -63,9 +63,11 @@ BEGIN
 END;
 $$;
 
+-- Only a change to what people read counts as an update; pinning does not.
 DROP TRIGGER IF EXISTS TR_ANNOUNCEMENTS_TOUCH ON ANNOUNCEMENTS;
 CREATE TRIGGER TR_ANNOUNCEMENTS_TOUCH BEFORE UPDATE ON ANNOUNCEMENTS
-    FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*)
+    FOR EACH ROW WHEN ((OLD.TITLE, OLD.BODY, OLD.TYPE, OLD.AREA, OLD.LETTER_PATH)
+        IS DISTINCT FROM (NEW.TITLE, NEW.BODY, NEW.TYPE, NEW.AREA, NEW.LETTER_PATH))
     EXECUTE FUNCTION TF_ANNOUNCEMENTS_TOUCH();
 
 -- -----------------------------------------------------------------------------
@@ -101,9 +103,15 @@ BEGIN
                    V_ROW ->> 'announcement_id', V_ROW ->> 'title'));
 
     ELSIF TG_TABLE_NAME = 'construction_schedules' THEN
+        V_ROW := CASE WHEN TG_OP = 'DELETE' THEN to_jsonb(OLD) ELSE to_jsonb(NEW) END;
         PERFORM FN_WRITE_AUDIT(CASE TG_OP WHEN 'INSERT' THEN 'schedule_create' ELSE 'schedule_update' END,
             format('%s work package %s (“%s”).',
-                   CASE TG_OP WHEN 'INSERT' THEN 'Created' ELSE 'Updated' END, NEW.SCHEDULE_ID, NEW.TITLE));
+                   CASE TG_OP WHEN 'INSERT' THEN 'Created' WHEN 'UPDATE' THEN 'Updated' ELSE 'Deleted' END,
+                   V_ROW ->> 'schedule_id', V_ROW ->> 'title'));
+
+    ELSIF TG_TABLE_NAME = 'lrt_stations' THEN
+        PERFORM FN_WRITE_AUDIT('station_update',
+            format('Updated latest works of %s %s (“%s”).', NEW.CODE, NEW.NAME, NEW.CURRENT_PHASE));
     END IF;
 
     RETURN NULL;
@@ -121,15 +129,47 @@ CREATE TRIGGER TR_ANNOUNCEMENTS_AUDIT AFTER INSERT OR UPDATE OR DELETE ON ANNOUN
     FOR EACH ROW EXECUTE FUNCTION TF_AUDIT_CONTENT();
 
 DROP TRIGGER IF EXISTS TR_SCHEDULES_AUDIT ON CONSTRUCTION_SCHEDULES;
-CREATE TRIGGER TR_SCHEDULES_AUDIT AFTER INSERT OR UPDATE ON CONSTRUCTION_SCHEDULES
+CREATE TRIGGER TR_SCHEDULES_AUDIT AFTER INSERT OR UPDATE OR DELETE ON CONSTRUCTION_SCHEDULES
     FOR EACH ROW EXECUTE FUNCTION TF_AUDIT_CONTENT();
+
+DROP TRIGGER IF EXISTS TR_STATIONS_AUDIT ON LRT_STATIONS;
+CREATE TRIGGER TR_STATIONS_AUDIT AFTER UPDATE ON LRT_STATIONS
+    FOR EACH ROW WHEN (OLD.* IS DISTINCT FROM NEW.*)
+    EXECUTE FUNCTION TF_AUDIT_CONTENT();
+
+-- -----------------------------------------------------------------------------
+-- Every road closure belongs to a schedule, so a schedule that still has one cannot be deleted.
+-- Its stations, access notices and announcements are only unlinked (ON DELETE CASCADE).
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION TF_SCHEDULES_CHECK_DELETE()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+DECLARE
+    V_CLOSURES TEXT;
+BEGIN
+    SELECT string_agg(C.CLOSURE_ID, ', ' ORDER BY C.CLOSURE_ID) INTO V_CLOSURES
+      FROM SCHEDULE_CLOSURES X
+      JOIN ROAD_CLOSURES C ON C.CLOSURE_ID = X.CLOSURE_ID
+     WHERE X.SCHEDULE_ID = OLD.SCHEDULE_ID AND C.KIND = 'closure';
+    IF V_CLOSURES IS NOT NULL THEN
+        RAISE EXCEPTION 'Move these road closures to another schedule first: %.', V_CLOSURES;
+    END IF;
+    RETURN OLD;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS TR_SCHEDULES_CHECK_DELETE ON CONSTRUCTION_SCHEDULES;
+CREATE TRIGGER TR_SCHEDULES_CHECK_DELETE BEFORE DELETE ON CONSTRUCTION_SCHEDULES
+    FOR EACH ROW EXECUTE FUNCTION TF_SCHEDULES_CHECK_DELETE();
 
 -- -----------------------------------------------------------------------------
 -- Tell the business owners near a closure / access notice ("premise_access").
 -- Call once after creating the closure. Returns how many owners were notified.
 -- Distance is worked out here, not stored on the closure.
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION FN_NOTIFY_NEARBY_PREMISES(P_CLOSURE_ID TEXT, P_RADIUS_M DOUBLE PRECISION DEFAULT 300)
+CREATE OR REPLACE FUNCTION FN_NOTIFY_NEARBY_PREMISES(P_CLOSURE_ID TEXT, P_RADIUS_M DOUBLE PRECISION DEFAULT 250)
 RETURNS INT
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -161,7 +201,8 @@ BEGIN
     LOOP
         PERFORM FN_NOTIFY(V_P.OWNER_ID, 'premise_access',
             format('%s near %s', V_C.TITLE, V_P.NAME),
-            format('%s%s', V_C.REASON, CASE WHEN V_C.ALTERNATIVE <> '' THEN ' Access: ' || V_C.ALTERNATIVE ELSE '' END),
+            concat_ws(' · ', NULLIF(V_C.REASON, ''), 'Access: ' || NULLIF(V_C.ALTERNATIVE, ''),
+                'Until ' || to_char(V_C.END_AT AT TIME ZONE 'Asia/Kuala_Lumpur', 'FMDD Mon YYYY')),
             'business', V_C.CLOSURE_ID, V_P.PREMISE_ID);
         V_COUNT := V_COUNT + 1;
     END LOOP;

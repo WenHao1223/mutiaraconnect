@@ -7,6 +7,7 @@ import {
 import { fetchClosureRecords, readClosureRecords } from "@/lib/admin/closureRecords";
 import { fetchScheduleRecords } from "@/lib/admin/scheduleRecords";
 import { apiPatch, apiPost } from "@/lib/api";
+import { AFFECTED_RADIUS_KM } from "@/lib/maps/geo";
 import { closureAnnouncementFields } from "@/lib/road/closureAnnouncement";
 import type {
     ClosureExtent,
@@ -122,7 +123,7 @@ export async function createAccessInfo(
 }
 
 /** Notifies active business owners within radiusM of a closure/notice via the API. */
-export async function notifyNearbyPremises(closureId: string, radiusM = 300): Promise<number> {
+export async function notifyNearbyPremises(closureId: string, radiusM = AFFECTED_RADIUS_KM * 1000): Promise<number> {
     const response = await apiPost<{ count: number }>(`/closures/${encodeURIComponent(closureId)}/notify`, {
         radiusM,
     });

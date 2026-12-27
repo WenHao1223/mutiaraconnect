@@ -4,8 +4,9 @@
 --                             the daily hours (same rules as src/lib/road/closureDisplay.ts)
 --    V_ANNOUNCEMENT_FEED      announcements with the source closure's state and the caller's
 --                             read mark
---    V_SCHEDULE_DETAIL        work packages with their station / closure / announcement ids
---    V_PREMISES_AFFECTED      shops within 300 m of a closure (worked out on read)
+--    V_SCHEDULE_DETAIL        work packages with their live status and their station / closure /
+--                             announcement ids
+--    V_PREMISES_AFFECTED      shops within 250 m of a closure (worked out on read)
 -- =============================================================================
 
 -- STATE
@@ -43,6 +44,11 @@ SELECT A.ANNOUNCEMENT_ID,
   LEFT JOIN ANNOUNCEMENT_READS R ON R.ANNOUNCEMENT_ID = A.ANNOUNCEMENT_ID
                                 AND R.PROFILE_ID = (SELECT auth.uid());
 
+-- STATUS
+--   completed  an admin marked the work completed (the only stored value used here)
+--   upcoming   STARTS_AT is still ahead
+--   ongoing    inside the dates
+--   delayed    ENDS_AT has passed and nobody marked the work completed
 CREATE OR REPLACE VIEW V_SCHEDULE_DETAIL WITH (security_invoker = true) AS
 SELECT S.SCHEDULE_ID,
        S.TITLE,
@@ -50,7 +56,13 @@ SELECT S.SCHEDULE_ID,
        S.AREA,
        S.STARTS_AT,
        S.ENDS_AT,
-       S.STATUS,
+       CASE
+           WHEN S.STATUS = 'completed' THEN 'completed'
+           WHEN NOW() < S.STARTS_AT THEN 'upcoming'
+           WHEN NOW() <= S.ENDS_AT THEN 'ongoing'
+           ELSE 'delayed'
+       END AS STATUS,
+       S.LETTER_PATH,
        S.UPDATED_BY_LABEL,
        S.UPDATED_AT,
        COALESCE((SELECT array_agg(X.STATION_ID ORDER BY X.STATION_ID)
@@ -70,7 +82,7 @@ SELECT C.CLOSURE_ID,
   JOIN BUSINESS_PREMISES P ON P.IS_ACTIVE
  WHERE C.STATUS = 'active'
    AND FN_DISTANCE_M(C.LATITUDE::DOUBLE PRECISION, C.LONGITUDE::DOUBLE PRECISION,
-                     P.LATITUDE::DOUBLE PRECISION, P.LONGITUDE::DOUBLE PRECISION) <= 300;
+                     P.LATITUDE::DOUBLE PRECISION, P.LONGITUDE::DOUBLE PRECISION) <= 250;
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON V_ROAD_CLOSURES_STATE, V_ANNOUNCEMENT_FEED,
     V_SCHEDULE_DETAIL, V_PREMISES_AFFECTED FROM anon, authenticated;

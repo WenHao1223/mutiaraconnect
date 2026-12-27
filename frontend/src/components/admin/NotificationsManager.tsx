@@ -17,6 +17,7 @@ import {
     loadAnnouncements,
     publishAnnouncement,
     readAnnouncements,
+    saveAnnouncementLetter,
     subscribeAnnouncements,
     toggleAnnouncementPin,
 } from "@/lib/admin/announcements";
@@ -25,6 +26,7 @@ import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { announcementUrl } from "@/lib/announcementLinks";
 import { useAuth } from "@/lib/auth/auth";
 import { getStationAreas, loadLrtData } from "@/lib/lrt/stations";
+import { AFFECTED_RADIUS_KM, isWithinRadius } from "@/lib/maps/geo";
 import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
 import { tone } from "@/lib/tones";
@@ -139,6 +141,15 @@ export default function NotificationsManager() {
         }
     }
 
+    async function handleLetter(item: Announcement, file?: File) {
+        try {
+            await saveAnnouncementLetter(item.id, file);
+            toast.success(file ? "Official letter saved." : "Official letter removed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update the official letter.");
+        }
+    }
+
     async function handleShare(item: Announcement) {
         const shareUrl = `${window.location.origin}${announcementUrl(item.id)}`;
         const shareText = `[MutiaraConnect ${typeLabels[item.type]}${item.area ? ` — ${item.area}` : ""}] ${item.title}\n\n${item.body}\n\nRead the full announcement: ${shareUrl}`;
@@ -183,6 +194,10 @@ export default function NotificationsManager() {
             toast.error("Choose a business, describe the info and pin a location.");
             return;
         }
+        if (!isWithinRadius(premise, noticeLocation, AFFECTED_RADIUS_KM)) {
+            toast.error(`Keep the pin within ${AFFECTED_RADIUS_KM * 1000} m of the chosen business, or its owner won't be notified.`);
+            return;
+        }
         setSharingNotice(true);
         try {
             const now = new Date().toISOString();
@@ -194,12 +209,12 @@ export default function NotificationsManager() {
                     latitude: noticeLocation.latitude,
                     longitude: noticeLocation.longitude,
                     startAt: now,
-                    endAt: notice.until ? new Date(notice.until).toISOString() : now,
+                    endAt: new Date(`${notice.until}T23:59:59+08:00`).toISOString(),
                 },
                 actor,
             );
             // Server-side RPC finds and notifies active premise owners near the pinned location.
-            const notified = await notifyNearbyPremises(accessInfo.id, 300);
+            const notified = await notifyNearbyPremises(accessInfo.id);
             setNotice({ business: "", area: "", affected: "", alternative: "", until: "" });
             setNoticeLocation(null);
             setNotices(readClosures().filter((closure) => closure.kind === "access"));
@@ -242,7 +257,7 @@ export default function NotificationsManager() {
                             <Input
                                 id="announcement-title"
                                 className="mt-1.5"
-                                placeholder="e.g. Weekend lane contraflow near Komtar (S19)"
+                                placeholder="e.g. Weekend lane contraflow near Komtar (S20)"
                                 value={form.title}
                                 onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
                             />
@@ -416,6 +431,7 @@ export default function NotificationsManager() {
                                     </div>
                                     <p className="mt-1.5 font-medium text-foreground">{item.title}</p>
                                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
+                                    <LetterActions title={item.title} letterUrl={item.letterUrl} onSave={(file) => handleLetter(item, file)} />
                                 </li>
                             ))}
                         </ul>
@@ -485,6 +501,8 @@ export default function NotificationsManager() {
                             <Input
                                 id="notice-until"
                                 type="date"
+                                required
+                                min={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })}
                                 className="mt-1.5"
                                 value={notice.until}
                                 onChange={(event) => setNotice((current) => ({ ...current, until: event.target.value }))}
@@ -509,6 +527,49 @@ export default function NotificationsManager() {
                     </ul>
                 </CardContent>
             </Card>
+        </div>
+    );
+}
+
+/** View, add, replace or remove the official letter PDF. Also used for construction schedules. */
+export function LetterActions({ title, letterUrl, onSave }: { title: string; letterUrl?: string; onSave: (file?: File) => Promise<void> }) {
+    return (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs font-medium text-primary">
+            {letterUrl && (
+                <a href={letterUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    View letter
+                </a>
+            )}
+            <label className="cursor-pointer rounded-sm focus-within:ring-2 focus-within:ring-ring hover:underline">
+                {letterUrl ? "Replace letter" : "Add official letter (PDF)"}
+                <input
+                    type="file"
+                    accept="application/pdf"
+                    className="sr-only"
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void onSave(file);
+                    }}
+                />
+            </label>
+            {letterUrl && (
+                <AlertDialog>
+                    <AlertDialogTrigger className="text-destructive hover:underline">Remove letter</AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Remove this letter?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                The PDF for "{title}" will be deleted. Everything else stays.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => onSave()}>Remove</AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            )}
         </div>
     );
 }

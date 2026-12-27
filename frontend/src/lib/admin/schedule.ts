@@ -5,7 +5,7 @@ import {
     normalizeSchedule,
     readScheduleRecords,
 } from "@/lib/admin/scheduleRecords";
-import { apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, fileToDataUrl } from "@/lib/api";
 import { tone } from "@/lib/tones";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
@@ -16,12 +16,14 @@ import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 export const scheduleStatusLabels: Record<ScheduleStatus, string> = {
     ongoing: "Ongoing Works",
     upcoming: "Upcoming",
+    delayed: "Delayed",
     completed: "Completed",
 };
 
 export const scheduleStatusTone: Record<ScheduleStatus, string> = {
     upcoming: tone.info,
     ongoing: tone.warning,
+    delayed: tone.danger,
     completed: tone.success,
 };
 
@@ -86,4 +88,17 @@ export async function updateScheduleItem(
     });
     await Promise.all([fetchScheduleRecords(), fetchClosureRecords(), loadAnnouncements()]);
     if (options.notify !== false) notifyAnnouncementsChanged();
+}
+
+/** Add or replace the official letter PDF, or remove it when no file is given. */
+export async function saveScheduleLetter(id: string, file?: File): Promise<void> {
+    const path = `/schedules/${encodeURIComponent(id)}/letter`;
+    if (file) await apiPost<void>(path, { dataUrl: await fileToDataUrl(file) });
+    else await apiDelete(path);
+    await loadSchedule();
+}
+
+export async function deleteScheduleItem(id: string): Promise<void> {
+    await apiDelete(`/schedules/${encodeURIComponent(id)}`);
+    await loadSchedule();
 }

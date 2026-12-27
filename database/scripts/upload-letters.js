@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Uploads the announcement letter PDFs in frontend/src/data/letters to the
+// Uploads the announcement and schedule letter PDFs in frontend/src/data/letters to the
 // "announcement-letters" Storage bucket (created by snippets/8-storage.sql).
 //
 // Usage (from database/scripts, after `npm install` and creating .env):
@@ -7,8 +7,8 @@
 //   node upload-letters.js prod                  hosted prod project    (PROD_PROJECT_REF / PROD_SERVICE_ROLE_KEY)
 //   node upload-letters.js prod --project <ref>  any hosted project by ref
 //
-// Each file is renamed on upload to match ANNOUNCEMENTS.LETTER_PATH in
-// 7-insert-data.sql: letter-AN-101.pdf -> AN-101.pdf.
+// Each file is renamed on upload to match LETTER_PATH in
+// 7-insert-data.sql: letter-AN-201.pdf -> AN-201.pdf.
 //
 // Uploads use the service-role key, which bypasses the Storage RLS policies
 // (announcement_letters_insert only allows authenticated admins). Existing
@@ -40,7 +40,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-// letter-AN-101.pdf -> AN-101.pdf; other PDFs keep their name.
+// letter-AN-201.pdf -> AN-201.pdf; other PDFs keep their name.
 function objectName(fileName) {
   return fileName.replace(/^letter-/, '');
 }

@@ -232,7 +232,7 @@ closuresRouter.post("/closures/:id/notify", async (req, res) => {
     const body = parseBody(notifySchema, req.body);
     const { data, error } = await auth.db.rpc("fn_notify_nearby_premises", {
         p_closure_id: req.params.id,
-        p_radius_m: body.radiusM ?? 300,
+        p_radius_m: body.radiusM ?? 250,
     });
     throwIfError(error, "Could not notify nearby business owners.");
     res.json({ count: Number(data ?? 0) });

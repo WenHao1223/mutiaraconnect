@@ -3,12 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { authDb, requireAuth } from "../middleware/auth.js";
 import { HttpError, parseBody, throwIfError } from "../lib/http.js";
+import { letterSchema, saveLetter } from "../lib/storage.js";
 import { mapSchedule, type DbScheduleDetailRow } from "../mappers.js";
 
 export const schedulesRouter = Router();
 
 const SCHEDULE_SELECT =
-    "schedule_id, title, description, area, starts_at, ends_at, status, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
+    "schedule_id, title, description, area, starts_at, ends_at, status, letter_path, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
 
 const idList = z.array(z.string().min(1).max(100)).max(500).optional();
 
@@ -235,5 +236,34 @@ schedulesRouter.patch("/:id", async (req, res) => {
 
     const { error } = await db.from("construction_schedules").update(updatePayload).eq("schedule_id", scheduleId);
     throwIfError(error, "Could not update construction schedule.");
+    res.status(204).end();
+});
+
+/** POST /api/schedules/:id/letter — add or replace the official letter PDF. */
+schedulesRouter.post("/:id/letter", async (req, res) => {
+    const { db } = requireAuth(req);
+    const { dataUrl } = parseBody(letterSchema, req.body);
+    await saveLetter(db, { table: "construction_schedules", key: "schedule_id", id: req.params.id }, dataUrl);
+    res.status(204).end();
+});
+
+/** DELETE /api/schedules/:id/letter — remove the official letter. */
+schedulesRouter.delete("/:id/letter", async (req, res) => {
+    await saveLetter(requireAuth(req).db, { table: "construction_schedules", key: "schedule_id", id: req.params.id });
+    res.status(204).end();
+});
+
+/** DELETE /api/schedules/:id — delete a schedule and its letter; the database refuses while a road closure is linked. */
+schedulesRouter.delete("/:id", async (req, res) => {
+    const auth = requireAuth(req);
+    const { data, error } = await auth.db
+        .from("construction_schedules")
+        .delete()
+        .eq("schedule_id", req.params.id)
+        .select("letter_path")
+        .maybeSingle();
+    throwIfError(error, "Could not delete construction schedule.");
+    if (!data) throw new HttpError(404, "This schedule no longer exists.", "NOT_FOUND");
+    if (data.letter_path) await auth.db.storage.from("announcement-letters").remove([data.letter_path]);
     res.status(204).end();
 });

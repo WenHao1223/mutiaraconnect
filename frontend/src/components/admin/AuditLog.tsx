@@ -17,6 +17,7 @@ const actionLabels: Record<AuditAction, string> = {
     closure_status: "Closure status",
     schedule_create: "Schedule added",
     schedule_update: "Schedule updated",
+    station_update: "Station updated",
     announcement: "Announcement",
     business_notice: "Business notice",
     business_application: "Business application",

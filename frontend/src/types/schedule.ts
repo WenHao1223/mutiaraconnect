@@ -1,5 +1,5 @@
-/** Progress of a construction work package. */
-export type ScheduleStatus = "upcoming" | "ongoing" | "completed";
+/** Worked out by the database: an admin marks work completed, otherwise the dates decide. */
+export type ScheduleStatus = "upcoming" | "ongoing" | "delayed" | "completed";
 
 /** One work package on the public construction schedule. */
 export interface ConstructionSchedule {
@@ -18,6 +18,8 @@ export interface ConstructionSchedule {
     closureIds?: string[];
     /** Related announcement IDs. */
     announcementIds?: string[];
+    /** URL of the official letter PDF in Supabase Storage. */
+    letterUrl?: string;
     updatedBy: string;
     updatedAt: string;
 }

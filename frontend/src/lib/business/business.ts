@@ -214,12 +214,10 @@ export function currentNotices(): RoadClosure[] {
 
 /** Construction works near a premise that aren't finished yet (matches area name). */
 export function worksNear(premise: BusinessProfile): ConstructionSchedule[] {
-    const now = Date.now();
     const address = premise.address.toLowerCase();
     return readSchedule().filter(
         (item) =>
             item.status !== "completed" &&
-            new Date(item.endsAt).getTime() >= now &&
             address.includes(item.area.toLowerCase()),
     );
 }

@@ -9,6 +9,7 @@ export type AuditAction =
     | "closure_status"
     | "schedule_create"
     | "schedule_update"
+    | "station_update"
     | "announcement"
     | "business_notice"
     | "business_application"

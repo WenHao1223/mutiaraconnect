@@ -59,7 +59,7 @@ export default function PreferencesCard() {
                     description={
                         notificationsEnabled
                             ? "You will be notified about announcements and updates."
-                            : "All notifications are paused. Switch on to resume."
+                            : "Unread badges are hidden. Updates are still saved."
                     }
                     checked={notificationsEnabled}
                     onCheckedChange={setNotificationsEnabled}

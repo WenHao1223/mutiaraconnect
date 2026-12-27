@@ -144,10 +144,10 @@ Reference: [`database/README.md`](database/README.md), [`frontend/src/components
 
 The entity-relationship diagram is stored at:
 
-- [`docs/design/ERD.png`](docs/design/ERD.png)
-- [`docs/design/ERD.drawio`](docs/design/ERD.drawio)
+- [`design/ERD/ERD.png`](design/ERD/ERD.png)
+- [`design/ERD/ERD.drawio`](design/ERD/ERD.drawio)
 
-![MutiaraConnect ERD](docs/design/ERD.png)
+![MutiaraConnect ERD](design/ERD/ERD.png)
 
 The schema contains 20 tables across six modules:
 
@@ -220,7 +220,7 @@ Source of truth: [`frontend/src/routes.tsx`](frontend/src/routes.tsx).
 The UI is designed as a responsive single-page application with a persistent navbar, shared card
 and form components, and role-specific dashboards.
 
-> Wireframe image files are not yet committed to `docs/design/`. The screen blueprints below
+> Wireframe image files are not yet committed to `design/`. The screen blueprints below
 > describe the intended layouts to be exported as wireframes.
 
 | Screen | Key layout / components |
@@ -340,7 +340,7 @@ convert database rows to camelCase domain DTOs.
 │     │  ├─ mydigitalid-auth/
 │     │  └─ manage-users/
 │     └─ snippets/           Schema, procedures, RLS, views, seed, storage
-├─ docs/design/              ERD files
+├─ design/ERD/               ERD files
 └─ README.md
 ```
 

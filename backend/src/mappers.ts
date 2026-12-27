@@ -108,7 +108,8 @@ export function relativeTime(iso?: string | null): string {
     return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-export function announcementLetterUrl(letterPath?: string | null): string | undefined {
+/** Public URL of an announcement or schedule letter PDF. */
+export function letterUrl(letterPath?: string | null): string | undefined {
     if (!letterPath) return undefined;
     const encoded = letterPath.split("/").map(encodeURIComponent).join("/");
     return `${config.supabaseUrl}/storage/v1/object/public/announcement-letters/${encoded}`;
@@ -137,9 +138,8 @@ export interface DbLrtStationRow {
     area: string;
     structure_type: string;
     status: string;
-    progress: number;
     current_phase: string;
-    target_completion: string;
+    works_updated_on: string;
     description: string;
     landmark: string;
     facilities: string[] | null;
@@ -160,9 +160,8 @@ export function mapLrtStation(row: DbLrtStationRow): LrtStation {
         area: row.area,
         structureType: row.structure_type,
         status: row.status,
-        progress: row.progress,
         currentPhase: row.current_phase,
-        targetCompletion: row.target_completion,
+        worksUpdatedOn: row.works_updated_on,
         description: row.description,
         landmark: row.landmark,
         facilities: row.facilities ?? [],
@@ -291,7 +290,7 @@ export function mapAnnouncement(row: DbAnnouncementFeedRow): Announcement {
         createdBy: row.created_by_label,
         sourceClosureId: row.source_closure_id ?? undefined,
         closureState: (row.closure_state ?? undefined) as string | undefined,
-        letterUrl: announcementLetterUrl(row.letter_path),
+        letterUrl: letterUrl(row.letter_path),
         readAt: row.read_at ?? undefined,
     };
 }
@@ -304,6 +303,7 @@ export interface DbScheduleDetailRow {
     starts_at: string;
     ends_at: string;
     status: string;
+    letter_path: string | null;
     updated_by_label: string;
     updated_at: string;
     station_ids: string[] | null;
@@ -323,6 +323,7 @@ export function mapSchedule(row: DbScheduleDetailRow): ConstructionSchedule {
         stationIds: [...new Set(row.station_ids ?? [])],
         closureIds: [...new Set(row.closure_ids ?? [])],
         announcementIds: [...new Set(row.announcement_ids ?? [])],
+        letterUrl: letterUrl(row.letter_path),
         updatedBy: row.updated_by_label,
         updatedAt: row.updated_at,
     };
