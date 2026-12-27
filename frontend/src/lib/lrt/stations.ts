@@ -51,7 +51,7 @@ export async function loadLrtData(force = false): Promise<{ lines: LrtLineInfo[]
 /** Admin: save a station's latest works, then reload so every page shows them. */
 export async function updateStationWorks(
     id: string,
-    works: Pick<LrtStation, "status" | "currentPhase" | "worksUpdatedOn" | "worksSourceUrl">,
+    works: Pick<LrtStation, "status" | "currentPhase" | "worksUpdatedOn">,
 ): Promise<void> {
     await apiPatch<void>(`/lrt/stations/${encodeURIComponent(id)}`, works);
     await loadLrtData(true);

@@ -235,7 +235,7 @@ function StationDetails({ station, headingRef }: { station: LrtStation; headingR
                     {isAdmin && editing ? <LatestWorksForm station={station} onClose={() => setEditing(false)} /> : <>
                         <p className="mt-2 leading-relaxed">{station.currentPhase}</p>
                         <p className="mt-2 text-xs text-muted-foreground">
-                            As of {formatDate(station.worksUpdatedOn)} · <a href={station.worksSourceUrl} target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">Source: MRT Corp</a>
+                            As of {formatDate(station.worksUpdatedOn)} · Source: MRT Corp
                         </p>
                     </>}
                 </section>
@@ -292,7 +292,6 @@ function LatestWorksForm({ station, onClose }: { station: LrtStation; onClose: (
         status: station.status,
         currentPhase: station.currentPhase,
         worksUpdatedOn: station.worksUpdatedOn,
-        worksSourceUrl: station.worksSourceUrl,
     });
     const [saving, setSaving] = useState(false);
 
@@ -331,11 +330,6 @@ function LatestWorksForm({ station, onClose }: { station: LrtStation; onClose: (
                     <Input id="works-date" type="date" className="mt-1.5 bg-card" required
                         value={form.worksUpdatedOn} onChange={(event) => setForm({ ...form, worksUpdatedOn: event.target.value })} />
                 </div>
-            </div>
-            <div>
-                <Label htmlFor="works-link">Link to the update</Label>
-                <Input id="works-link" type="url" className="mt-1.5 bg-card" required
-                    value={form.worksSourceUrl} onChange={(event) => setForm({ ...form, worksSourceUrl: event.target.value })} />
             </div>
             <div className="flex gap-2">
                 <Button type="submit" size="sm" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>

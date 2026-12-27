@@ -114,7 +114,6 @@ CREATE TABLE IF NOT EXISTS LRT_STATIONS (
     STATUS TEXT NOT NULL DEFAULT 'upcoming',
     CURRENT_PHASE TEXT NOT NULL,    -- latest works, from a published update
     WORKS_UPDATED_ON DATE NOT NULL, -- date of that update
-    WORKS_SOURCE_URL TEXT NOT NULL, -- where it was published
     DESCRIPTION TEXT NOT NULL,
     LANDMARK TEXT NOT NULL,
     FACILITIES TEXT[] NOT NULL DEFAULT '{}',

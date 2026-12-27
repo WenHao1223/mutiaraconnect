@@ -88,12 +88,7 @@ INSERT INTO LRT_LINES (LINE_ID, NAME, BADGE, COLOR) VALUES
 -- Map positions are approximate. Latest works: MRT Corp updates of 16 November 2026 (island),
 -- 5 November 2026 (Penang Sentral) and 21 February 2026 (Jalan Bagan Luar).
 INSERT INTO LRT_STATIONS (STATION_ID, CODE, NAME, LINE_ID, ZONE, AREA, STRUCTURE_TYPE, STATUS, CURRENT_PHASE,
-                          WORKS_UPDATED_ON, DESCRIPTION, LANDMARK, FACILITIES, LATITUDE, LONGITUDE, SVG_X, SVG_Y, LABEL_POSITION, WORKS_SOURCE_URL)
-SELECT V.*, CASE V.STATION_ID
-         WHEN 'st-penang-sentral' THEN 'https://www.mymrt.com.my/wp-content/uploads/2026/11/MRTC-FOR-IMMEDIATE-RELEASE-MRT-CORP-AWARDS-CIVIL-MAIN-CONTRACT-2-PACKAGE-FOR-LRT-MUTIARA-LINE-website.pdf'
-         WHEN 'st-jalan-bagan-luar' THEN 'https://www.mymrt.com.my/wp-content/uploads/2026/02/PML-PI-Notice-BW-ENG.pdf'
-         ELSE 'https://laluanmutiara.mymrt.com.my/segment-1-cmc1-package-aerial-photos-and-project-progress-update-as-of-16-november-2026' END
-  FROM (VALUES
+                          WORKS_UPDATED_ON, DESCRIPTION, LANDMARK, FACILITIES, LATITUDE, LONGITUDE, SVG_X, SVG_Y, LABEL_POSITION) VALUES
     ('st-silicon-island', 'A01', 'Silicon Island (PSR-A)', 'island_mainline', 'South Island & Reclamation', 'Silicon Island',
      'Elevated (provisional)', 'ongoing', 'Depot site: site setup and preliminary test piling', DATE '2026-11-16',
      'Provisional southern terminus on Island A of the Penang South Reclamation project, next to a planned depot.',
@@ -203,8 +198,7 @@ SELECT V.*, CASE V.STATION_ID
      'Elevated Interchange', 'upcoming', 'Contract awarded in November 2026. Construction is due to start in 2027', DATE '2026-11-05',
      'Mainland terminus, linked to Macallum by a cross-sea route of about 6 km that includes a 3.05 km sea bridge. Connects to KTM Komuter and ETS trains.',
      'KTM Butterworth, Butterworth Ferry Terminal & Penang Sentral bus terminal',
-     ARRAY['Interchange', 'Ferry / KTMB Link', 'Barrier-Free'], 5.3948, 100.3652, 945, 175, 'top'))
-    AS V (STATION_ID);
+     ARRAY['Interchange', 'Ferry / KTMB Link', 'Barrier-Free'], 5.3948, 100.3652, 945, 175, 'top');
 
 -- -----------------------------------------------------------------------------
 -- 7.3 BUSINESSES

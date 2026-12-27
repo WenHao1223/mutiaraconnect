@@ -140,7 +140,6 @@ export interface DbLrtStationRow {
     status: string;
     current_phase: string;
     works_updated_on: string;
-    works_source_url: string;
     description: string;
     landmark: string;
     facilities: string[] | null;
@@ -163,7 +162,6 @@ export function mapLrtStation(row: DbLrtStationRow): LrtStation {
         status: row.status,
         currentPhase: row.current_phase,
         worksUpdatedOn: row.works_updated_on,
-        worksSourceUrl: row.works_source_url,
         description: row.description,
         landmark: row.landmark,
         facilities: row.facilities ?? [],

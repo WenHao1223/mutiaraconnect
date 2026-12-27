@@ -26,9 +26,8 @@ export interface LrtStation {
     status: StationConstructionStatus;
     /** Latest works, in the words of a published update. */
     currentPhase: string;
-    /** Date of that update (YYYY-MM-DD) and where it was published. */
+    /** Date of that update (YYYY-MM-DD). */
     worksUpdatedOn: string;
-    worksSourceUrl: string;
     description: string;
     landmark: string;
     facilities: StationFacility[];

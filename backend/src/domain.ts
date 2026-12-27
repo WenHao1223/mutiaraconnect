@@ -46,7 +46,6 @@ export interface LrtStation {
     status: string;
     currentPhase: string;
     worksUpdatedOn: string;
-    worksSourceUrl: string;
     description: string;
     landmark: string;
     facilities: string[];

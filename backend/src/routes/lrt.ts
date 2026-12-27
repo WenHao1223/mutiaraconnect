@@ -19,7 +19,7 @@ lrtRouter.get("/", async (req, res) => {
         db
             .from("lrt_stations")
             .select(
-                "station_id, code, name, line_id, zone, area, structure_type, status, current_phase, works_updated_on, works_source_url, description, landmark, facilities, latitude, longitude, svg_x, svg_y, label_position",
+                "station_id, code, name, line_id, zone, area, structure_type, status, current_phase, works_updated_on, description, landmark, facilities, latitude, longitude, svg_x, svg_y, label_position",
             )
             .order("code", { ascending: true }),
     ]);
@@ -34,7 +34,6 @@ const worksSchema = z.object({
     status: z.enum(["upcoming", "ongoing", "completed"]),
     currentPhase: z.string().trim().min(1, "Describe the latest works.").max(300),
     worksUpdatedOn: z.string().date().refine((day) => new Date(`${day}T00:00:00+08:00`) <= new Date(), "The date cannot be in the future."),
-    worksSourceUrl: z.string().trim().url().startsWith("https://", "Use a link that starts with https://").max(500),
 });
 
 /** PATCH /api/lrt/stations/:id — admins update a station's latest works (row access is checked by RLS). */
@@ -47,7 +46,6 @@ lrtRouter.patch("/stations/:id", async (req, res) => {
             status: input.status,
             current_phase: input.currentPhase,
             works_updated_on: input.worksUpdatedOn,
-            works_source_url: input.worksSourceUrl,
         })
         .eq("station_id", req.params.id)
         .select("station_id")
