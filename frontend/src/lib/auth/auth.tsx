@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { apiErrorMessage, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { ApiError, apiErrorMessage, apiGet, apiPatch, apiPost } from "@/lib/api";
 import {
     clearLastActivity,
     IDLE_TIMEOUT_MINUTES,
@@ -49,6 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUserState] = useState<AppUser | null>(null);
     const [loading, setLoading] = useState(true);
     const mountedRef = useRef(true);
+
+    const clearLocalSession = useCallback(async () => {
+        await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+        clearLastActivity();
+        if (mountedRef.current) setUserState(null);
+    }, []);
 
     const loadUserById = useCallback(async (userId: string | null): Promise<AppUser | null> => {
         if (!userId) {
@@ -162,8 +168,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             async completeMyDigitalIdSignIn(code, state) {
                 const pending = takeMyDigitalIdPending(state);
+                // Always start the SSO callback from a clean local session so an expired
+                // saved token cannot poison the exchange or block the recovery links.
+                await clearLocalSession();
                 if (!pending) {
-                    throw new AuthError("Your MyDigitalID sign-in session expired. Please try again.");
+                    throw new AuthError(
+                        "Your MyDigitalID sign-in session expired. Please start again from the sign-in page.",
+                    );
                 }
 
                 // The API proxies the Edge Function that holds the client secret and returns a token hash.
@@ -174,9 +185,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         demo: pending.demo,
                     });
                 } catch (error) {
+                    await clearLocalSession();
+                    if (error instanceof ApiError && error.status === 401) {
+                        throw new AuthError(
+                            "Your MyDigitalID sign-in could not be verified. Please start again from the sign-in page.",
+                        );
+                    }
                     throw new AuthError(apiErrorMessage(error, "MyDigitalID sign-in failed. Please try again."));
                 }
                 if (!data?.token_hash) {
+                    await clearLocalSession();
                     throw new AuthError(data?.error ?? "MyDigitalID sign-in failed. Please try again.");
                 }
 
@@ -186,16 +204,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     type: "magiclink",
                 });
                 if (verifyError || !verified.user) {
+                    await clearLocalSession();
                     throw new AuthError("MyDigitalID sign-in could not be completed. Please try again.");
                 }
 
                 const profile = await fetchProfileAndPremises();
                 if (!profile) {
-                    await supabase.auth.signOut({ scope: "local" });
+                    await clearLocalSession();
                     throw new AuthError("Could not load your account profile. Please try again.");
                 }
                 if (profile.active === false) {
-                    await supabase.auth.signOut({ scope: "local" });
+                    await clearLocalSession();
                     throw new AuthError("This account has been deactivated.");
                 }
                 writeLastActivity(verified.user.id);
@@ -305,7 +324,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
             signOut,
         }),
-        [user, loading, refreshUser, signOut],
+        [user, loading, refreshUser, signOut, clearLocalSession],
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
