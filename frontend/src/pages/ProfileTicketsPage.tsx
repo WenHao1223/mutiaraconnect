@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { Plus, SearchX, Ticket as TicketIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import TicketDetail from "@/components/tickets/TicketDetail";
 import TicketForm, { type TicketFormValues } from "@/components/tickets/TicketForm";
 import TicketList from "@/components/tickets/TicketList";
