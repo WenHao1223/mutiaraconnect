@@ -70,7 +70,7 @@ export interface Announcement {
     sourceClosureId?: string;
     closureState?: string;
     updatedAt?: string;
-    sourceUrl?: string;
+    letterUrl?: string;
     readAt?: string;
 }
 
@@ -115,7 +115,7 @@ export interface ConstructionSchedule {
     stationIds?: string[];
     closureIds?: string[];
     announcementIds?: string[];
-    sourceUrl?: string;
+    letterUrl?: string;
     updatedBy: string;
     updatedAt: string;
 }

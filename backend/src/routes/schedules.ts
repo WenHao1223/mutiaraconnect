@@ -2,13 +2,14 @@ import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { authDb, requireAuth } from "../middleware/auth.js";
-import { HttpError, parseBody, sourceUrlField, throwIfError } from "../lib/http.js";
+import { HttpError, parseBody, throwIfError } from "../lib/http.js";
+import { letterSchema, saveLetter } from "../lib/storage.js";
 import { mapSchedule, type DbScheduleDetailRow } from "../mappers.js";
 
 export const schedulesRouter = Router();
 
 const SCHEDULE_SELECT =
-    "schedule_id, title, description, area, starts_at, ends_at, status, source_url, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
+    "schedule_id, title, description, area, starts_at, ends_at, status, letter_path, updated_by_label, updated_at, station_ids, closure_ids, announcement_ids";
 
 const idList = z.array(z.string().min(1).max(100)).max(500).optional();
 
@@ -19,7 +20,6 @@ const scheduleFields = {
     startsAt: z.string().min(1),
     endsAt: z.string().min(1),
     status: z.enum(["upcoming", "ongoing", "completed"]),
-    sourceUrl: sourceUrlField.optional(),
 };
 
 const createSchema = z.object({
@@ -37,7 +37,6 @@ const updateSchema = z.object({
     startsAt: scheduleFields.startsAt.optional(),
     endsAt: scheduleFields.endsAt.optional(),
     status: scheduleFields.status.optional(),
-    sourceUrl: scheduleFields.sourceUrl,
     stationIds: idList,
     closureIds: idList,
     announcementIds: idList,
@@ -194,7 +193,6 @@ schedulesRouter.post("/", async (req, res) => {
             starts_at: input.startsAt,
             ends_at: input.endsAt,
             status: input.status,
-            source_url: input.sourceUrl || null,
             updated_by_label: input.actor || "",
         })
         .select("schedule_id")
@@ -235,23 +233,37 @@ schedulesRouter.patch("/:id", async (req, res) => {
     if (input.startsAt !== undefined) updatePayload.starts_at = input.startsAt;
     if (input.endsAt !== undefined) updatePayload.ends_at = input.endsAt;
     if (input.status !== undefined) updatePayload.status = input.status;
-    if (input.sourceUrl !== undefined) updatePayload.source_url = input.sourceUrl || null;
 
     const { error } = await db.from("construction_schedules").update(updatePayload).eq("schedule_id", scheduleId);
     throwIfError(error, "Could not update construction schedule.");
     res.status(204).end();
 });
 
-/** DELETE /api/schedules/:id — delete a schedule; the database refuses while a road closure is linked. */
+/** POST /api/schedules/:id/letter — add or replace the official letter PDF. */
+schedulesRouter.post("/:id/letter", async (req, res) => {
+    const { db } = requireAuth(req);
+    const { dataUrl } = parseBody(letterSchema, req.body);
+    await saveLetter(db, { table: "construction_schedules", key: "schedule_id", id: req.params.id }, dataUrl);
+    res.status(204).end();
+});
+
+/** DELETE /api/schedules/:id/letter — remove the official letter. */
+schedulesRouter.delete("/:id/letter", async (req, res) => {
+    await saveLetter(requireAuth(req).db, { table: "construction_schedules", key: "schedule_id", id: req.params.id });
+    res.status(204).end();
+});
+
+/** DELETE /api/schedules/:id — delete a schedule and its letter; the database refuses while a road closure is linked. */
 schedulesRouter.delete("/:id", async (req, res) => {
     const auth = requireAuth(req);
     const { data, error } = await auth.db
         .from("construction_schedules")
         .delete()
         .eq("schedule_id", req.params.id)
-        .select("schedule_id")
+        .select("letter_path")
         .maybeSingle();
     throwIfError(error, "Could not delete construction schedule.");
     if (!data) throw new HttpError(404, "This schedule no longer exists.", "NOT_FOUND");
+    if (data.letter_path) await auth.db.storage.from("announcement-letters").remove([data.letter_path]);
     res.status(204).end();
 });

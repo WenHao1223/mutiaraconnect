@@ -5,7 +5,7 @@ import {
     normalizeSchedule,
     readScheduleRecords,
 } from "@/lib/admin/scheduleRecords";
-import { apiDelete, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, fileToDataUrl } from "@/lib/api";
 import { tone } from "@/lib/tones";
 import type { ConstructionSchedule, ScheduleStatus } from "@/types/schedule";
 
@@ -46,7 +46,6 @@ export interface NewScheduleInput
     startsAt: string;
     endsAt: string;
     status: ScheduleStatus;
-    sourceUrl?: string;
 }
 
 export async function createScheduleItem(
@@ -60,7 +59,6 @@ export async function createScheduleItem(
         startsAt: input.startsAt,
         endsAt: input.endsAt,
         status: input.status,
-        sourceUrl: input.sourceUrl?.trim(),
         stationIds: [...new Set(input.stationIds ?? [])],
         closureIds: [...new Set(input.closureIds ?? [])],
         announcementIds: [...new Set(input.announcementIds ?? [])],
@@ -83,7 +81,6 @@ export async function updateScheduleItem(
         startsAt: patch.startsAt,
         endsAt: patch.endsAt,
         status: patch.status,
-        sourceUrl: patch.sourceUrl?.trim(),
         stationIds: patch.stationIds,
         closureIds: patch.closureIds,
         announcementIds: patch.announcementIds,
@@ -91,6 +88,14 @@ export async function updateScheduleItem(
     });
     await Promise.all([fetchScheduleRecords(), fetchClosureRecords(), loadAnnouncements()]);
     if (options.notify !== false) notifyAnnouncementsChanged();
+}
+
+/** Add or replace the official letter PDF, or remove it when no file is given. */
+export async function saveScheduleLetter(id: string, file?: File): Promise<void> {
+    const path = `/schedules/${encodeURIComponent(id)}/letter`;
+    if (file) await apiPost<void>(path, { dataUrl: await fileToDataUrl(file) });
+    else await apiDelete(path);
+    await loadSchedule();
 }
 
 export async function deleteScheduleItem(id: string): Promise<void> {

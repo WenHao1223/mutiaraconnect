@@ -35,7 +35,7 @@ SELECT A.ANNOUNCEMENT_ID,
        A.UPDATED_AT,
        A.CREATED_BY_LABEL,
        A.SOURCE_CLOSURE_ID,
-       A.SOURCE_URL,
+       A.LETTER_PATH,
        C.STATE AS CLOSURE_STATE,
        R.READ_AT,
        (R.ANNOUNCEMENT_ID IS NOT NULL) AS IS_READ  -- always FALSE for guests
@@ -62,7 +62,7 @@ SELECT S.SCHEDULE_ID,
            WHEN NOW() <= S.ENDS_AT THEN 'ongoing'
            ELSE 'delayed'
        END AS STATUS,
-       S.SOURCE_URL,
+       S.LETTER_PATH,
        S.UPDATED_BY_LABEL,
        S.UPDATED_AT,
        COALESCE((SELECT array_agg(X.STATION_ID ORDER BY X.STATION_ID)

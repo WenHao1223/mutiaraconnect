@@ -17,7 +17,7 @@ import {
     loadAnnouncements,
     publishAnnouncement,
     readAnnouncements,
-    saveAnnouncementSource,
+    saveAnnouncementLetter,
     subscribeAnnouncements,
     toggleAnnouncementPin,
 } from "@/lib/admin/announcements";
@@ -47,7 +47,6 @@ const announcementForm = {
     body: "",
     type: "general" as Announcement["type"],
     area: "all",
-    sourceUrl: "",
     pinned: false,
 };
 
@@ -61,7 +60,6 @@ export default function NotificationsManager() {
     const [stationAreas, setStationAreas] = useState(() => getStationAreas());
     const [premises, setPremises] = useState(() => readAllPremises());
     const [notices, setNotices] = useState(() => readClosures().filter((closure) => closure.kind === "access"));
-    const [linkEdit, setLinkEdit] = useState<{ id: string; url: string } | null>(null);
     const [publishing, setPublishing] = useState(false);
     const [sharingNotice, setSharingNotice] = useState(false);
     const [notice, setNotice] = useState({
@@ -108,7 +106,6 @@ export default function NotificationsManager() {
                     body: form.body.trim(),
                     type: form.type,
                     area: form.area === "all" ? undefined : form.area,
-                    sourceUrl: form.sourceUrl,
                     pinned: form.pinned,
                 },
                 actor,
@@ -143,15 +140,12 @@ export default function NotificationsManager() {
         }
     }
 
-    async function saveLink(event: FormEvent) {
-        event.preventDefault();
-        if (!linkEdit) return;
+    async function handleLetter(item: Announcement, file?: File) {
         try {
-            await saveAnnouncementSource(linkEdit.id, linkEdit.url);
-            setLinkEdit(null);
-            toast.success(linkEdit.url.trim() ? "Link saved." : "Link removed.");
+            await saveAnnouncementLetter(item.id, file);
+            toast.success(file ? "Official letter saved." : "Official letter removed.");
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not update the link.");
+            toast.error(error instanceof Error ? error.message : "Could not update the official letter.");
         }
     }
 
@@ -315,17 +309,6 @@ export default function NotificationsManager() {
                                 </Select>
                             </div>
                         </div>
-                        <div>
-                            <Label htmlFor="announcement-source">Link to MRT Corp's notice (optional)</Label>
-                            <Input
-                                id="announcement-source"
-                                type="url"
-                                className="mt-1.5"
-                                placeholder="https://www.mymrt.com.my/…"
-                                value={form.sourceUrl}
-                                onChange={(event) => setForm((current) => ({ ...current, sourceUrl: event.target.value }))}
-                            />
-                        </div>
                         <div className="flex items-center justify-between rounded-lg border bg-muted/30 px-3.5 py-2.5">
                             <div className="space-y-0.5">
                                 <Label htmlFor="announcement-pinned" className="text-sm font-medium">
@@ -443,32 +426,7 @@ export default function NotificationsManager() {
                                     </div>
                                     <p className="mt-1.5 font-medium text-foreground">{item.title}</p>
                                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
-                                    {linkEdit?.id === item.id ? (
-                                        <form onSubmit={saveLink} className="mt-2 flex flex-wrap gap-2">
-                                            <Input
-                                                type="url"
-                                                autoFocus
-                                                className="h-8 min-w-48 flex-1 text-xs"
-                                                aria-label="Link to MRT Corp's notice"
-                                                placeholder="https://… (leave blank to remove)"
-                                                value={linkEdit.url}
-                                                onChange={(event) => setLinkEdit({ id: item.id, url: event.target.value })}
-                                            />
-                                            <Button type="submit" size="sm" className="h-8">Save</Button>
-                                            <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => setLinkEdit(null)}>Cancel</Button>
-                                        </form>
-                                    ) : (
-                                        <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs font-medium text-primary">
-                                            {item.sourceUrl && (
-                                                <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                                                    View MRT Corp notice
-                                                </a>
-                                            )}
-                                            <button type="button" className="hover:underline" onClick={() => setLinkEdit({ id: item.id, url: item.sourceUrl ?? "" })}>
-                                                {item.sourceUrl ? "Change link" : "Add link to MRT Corp's notice"}
-                                            </button>
-                                        </div>
-                                    )}
+                                    <LetterActions title={item.title} letterUrl={item.letterUrl} onSave={(file) => handleLetter(item, file)} />
                                 </li>
                             ))}
                         </ul>
@@ -562,6 +520,49 @@ export default function NotificationsManager() {
                     </ul>
                 </CardContent>
             </Card>
+        </div>
+    );
+}
+
+/** View, add, replace or remove the official letter PDF. Also used for construction schedules. */
+export function LetterActions({ title, letterUrl, onSave }: { title: string; letterUrl?: string; onSave: (file?: File) => Promise<void> }) {
+    return (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs font-medium text-primary">
+            {letterUrl && (
+                <a href={letterUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                    View letter
+                </a>
+            )}
+            <label className="cursor-pointer rounded-sm focus-within:ring-2 focus-within:ring-ring hover:underline">
+                {letterUrl ? "Replace letter" : "Add official letter (PDF)"}
+                <input
+                    type="file"
+                    accept="application/pdf"
+                    className="sr-only"
+                    onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) void onSave(file);
+                    }}
+                />
+            </label>
+            {letterUrl && (
+                <AlertDialog>
+                    <AlertDialogTrigger className="text-destructive hover:underline">Remove letter</AlertDialogTrigger>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Remove this letter?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                                The PDF for "{title}" will be deleted. Everything else stays.
+                            </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => onSave()}>Remove</AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            )}
         </div>
     );
 }

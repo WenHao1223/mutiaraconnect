@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { ZodError, z, type ZodTypeAny } from "zod";
+import { ZodError, type ZodTypeAny, type z } from "zod";
 
 export class HttpError extends Error {
     status: number;
@@ -22,10 +22,6 @@ export function parseBody<T extends ZodTypeAny>(schema: T, body: unknown): z.inf
     }
     return result.data;
 }
-
-/** Optional link to the official source: blank means none. Only https, so it can never run a script. */
-export const sourceUrlField = z.string().trim().max(500)
-    .refine((value) => !value || (value.startsWith("https://") && URL.canParse(value)), "Use a full link that starts with https://");
 
 /**
  * Convert Supabase/PostgREST errors into client-safe messages. User-facing RAISE

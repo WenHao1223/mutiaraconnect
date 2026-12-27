@@ -18,8 +18,8 @@ export interface ConstructionSchedule {
     closureIds?: string[];
     /** Related announcement IDs. */
     announcementIds?: string[];
-    /** Link to the MRT Corp notice this comes from. */
-    sourceUrl?: string;
+    /** URL of the official letter PDF in Supabase Storage. */
+    letterUrl?: string;
     updatedBy: string;
     updatedAt: string;
 }

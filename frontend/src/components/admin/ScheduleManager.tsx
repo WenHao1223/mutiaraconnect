@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, ChevronDown, Download, Pencil, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { LetterActions } from "@/components/admin/NotificationsManager";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,7 @@ import {
     readSchedule,
     scheduleStatusLabels,
     scheduleStatusTone,
+    saveScheduleLetter,
     updateScheduleItem,
     type NewScheduleInput,
 } from "@/lib/admin/schedule";
@@ -36,7 +38,6 @@ const emptyForm: ScheduleForm = {
     startsAt: "",
     endsAt: "",
     status: "upcoming",
-    sourceUrl: "",
     stationIds: [],
     closureIds: [],
     announcementIds: [],
@@ -156,9 +157,9 @@ export default function ScheduleManager() {
             (item.stationIds ?? []).map((id) => options.stationIds.find((station) => station.id === id)?.label ?? id).join("; "),
             toLocalInput(item.startsAt).slice(0, 16).replace("T", " "),
             toLocalInput(item.endsAt).slice(0, 16).replace("T", " "),
-            scheduleStatusLabels[item.status], item.sourceUrl ?? "",
+            scheduleStatusLabels[item.status], item.letterUrl ?? "",
         ]);
-        const header = ["Reference", "Title", "Description", "Area", "Stations", "Starts (MYT)", "Ends (MYT)", "Status", "MRT Corp notice"];
+        const header = ["Reference", "Title", "Description", "Area", "Stations", "Starts (MYT)", "Ends (MYT)", "Status", "Official letter"];
         // The first character tells Excel the file is UTF-8, so dashes and accents show correctly.
         const text = `\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
@@ -198,7 +199,6 @@ export default function ScheduleManager() {
             startsAt: toLocalInput(item.startsAt),
             endsAt: toLocalInput(item.endsAt),
             status: item.status,
-            sourceUrl: item.sourceUrl ?? "",
             stationIds: [...new Set(item.stationIds ?? [])],
             closureIds: [...new Set(item.closureIds ?? [])],
             announcementIds: [...new Set(item.announcementIds ?? [])],
@@ -209,6 +209,16 @@ export default function ScheduleManager() {
             block: "start",
             behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
         });
+    }
+
+    async function handleLetter(item: ConstructionSchedule, file?: File) {
+        try {
+            await saveScheduleLetter(item.id, file);
+            setItems(readSchedule());
+            toast.success(file ? "Official letter saved." : "Official letter removed.");
+        } catch (error) {
+            toast.error(error instanceof Error ? error.message : "Could not update the official letter.");
+        }
     }
 
     async function handleDelete(item: ConstructionSchedule) {
@@ -263,7 +273,6 @@ export default function ScheduleManager() {
             endsAt: existing && form.endsAt === toLocalInput(existing.endsAt)
                 ? existing.endsAt : toIso(form.endsAt),
             status: form.status === "completed" ? "completed" : "upcoming",
-            sourceUrl: form.sourceUrl.trim(),
             stationIds: [...new Set(form.stationIds)],
             closureIds: [...new Set(form.closureIds)],
             announcementIds: [...new Set(selectedAnnouncementIds)],
@@ -327,11 +336,6 @@ export default function ScheduleManager() {
                                 <Textarea id="schedule-description" className="mt-1.5" rows={3}
                                     value={form.description}
                                     onChange={(event) => set({ description: event.target.value })} />
-                            </div>
-                            <div>
-                                <Label htmlFor="schedule-source">Link to MRT Corp's notice (optional)</Label>
-                                <Input id="schedule-source" type="url" className="mt-1.5" placeholder="https://www.mymrt.com.my/…"
-                                    value={form.sourceUrl} onChange={(event) => set({ sourceUrl: event.target.value })} />
                             </div>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="min-w-0">
@@ -456,6 +460,7 @@ export default function ScheduleManager() {
                             </div>
                             <p className="text-sm font-semibold">{item.title}</p>
                             <p className="text-xs leading-relaxed text-muted-foreground">{formatDate(item.startsAt)} – {formatDate(item.endsAt)} (MYT)</p>
+                            <LetterActions title={item.title} letterUrl={item.letterUrl} onSave={(file) => handleLetter(item, file)} />
                             <div className="flex flex-wrap gap-1.5">
                                 {(item.stationIds ?? []).map((id) => (
                                     <Badge key={id} variant="secondary" className="text-[11px]">

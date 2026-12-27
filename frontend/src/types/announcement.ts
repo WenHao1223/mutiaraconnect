@@ -21,8 +21,8 @@ export interface Announcement {
     closureState?: TimeState;
     /** Last explicit change to the generated advisory; publication time is preserved. */
     updatedAt?: string;
-    /** Link to the MRT Corp notice or web page this comes from. */
-    sourceUrl?: string;
+    /** URL of the official letter PDF in Supabase Storage. */
+    letterUrl?: string;
     /** ISO 8601 timestamp a signed-in user marked it read (ANNOUNCEMENT_READS.READ_AT). */
     readAt?: string;
 }
