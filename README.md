@@ -498,8 +498,7 @@ const handleIdleTimeout = useCallback(() => {
 useIdleTimeout(user?.id ?? null, handleIdleTimeout);
 ```
 
-Full files: [`idle.ts`](frontend/src/lib/auth/idle.ts), [`auth.tsx`](frontend/src/lib/auth/auth.tsx). Unit tests:
-[`idle.test.ts`](frontend/src/lib/auth/idle.test.ts).
+Full files: [`idle.ts`](frontend/src/lib/auth/idle.ts), [`auth.tsx`](frontend/src/lib/auth/auth.tsx).
 
 ### MyDigital ID callback to Supabase session
 
