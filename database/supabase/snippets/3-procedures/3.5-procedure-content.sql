@@ -169,7 +169,7 @@ CREATE TRIGGER TR_SCHEDULES_CHECK_DELETE BEFORE DELETE ON CONSTRUCTION_SCHEDULES
 -- Call once after creating the closure. Returns how many owners were notified.
 -- Distance is worked out here, not stored on the closure.
 -- -----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION FN_NOTIFY_NEARBY_PREMISES(P_CLOSURE_ID TEXT, P_RADIUS_M DOUBLE PRECISION DEFAULT 300)
+CREATE OR REPLACE FUNCTION FN_NOTIFY_NEARBY_PREMISES(P_CLOSURE_ID TEXT, P_RADIUS_M DOUBLE PRECISION DEFAULT 250)
 RETURNS INT
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -201,7 +201,8 @@ BEGIN
     LOOP
         PERFORM FN_NOTIFY(V_P.OWNER_ID, 'premise_access',
             format('%s near %s', V_C.TITLE, V_P.NAME),
-            format('%s%s', V_C.REASON, CASE WHEN V_C.ALTERNATIVE <> '' THEN ' Access: ' || V_C.ALTERNATIVE ELSE '' END),
+            concat_ws(' · ', NULLIF(V_C.REASON, ''), 'Access: ' || NULLIF(V_C.ALTERNATIVE, ''),
+                'Until ' || to_char(V_C.END_AT AT TIME ZONE 'Asia/Kuala_Lumpur', 'FMDD Mon YYYY')),
             'business', V_C.CLOSURE_ID, V_P.PREMISE_ID);
         V_COUNT := V_COUNT + 1;
     END LOOP;

@@ -6,7 +6,7 @@
 --                             read mark
 --    V_SCHEDULE_DETAIL        work packages with their live status and their station / closure /
 --                             announcement ids
---    V_PREMISES_AFFECTED      shops within 300 m of a closure (worked out on read)
+--    V_PREMISES_AFFECTED      shops within 250 m of a closure (worked out on read)
 -- =============================================================================
 
 -- STATE
@@ -82,7 +82,7 @@ SELECT C.CLOSURE_ID,
   JOIN BUSINESS_PREMISES P ON P.IS_ACTIVE
  WHERE C.STATUS = 'active'
    AND FN_DISTANCE_M(C.LATITUDE::DOUBLE PRECISION, C.LONGITUDE::DOUBLE PRECISION,
-                     P.LATITUDE::DOUBLE PRECISION, P.LONGITUDE::DOUBLE PRECISION) <= 300;
+                     P.LATITUDE::DOUBLE PRECISION, P.LONGITUDE::DOUBLE PRECISION) <= 250;
 
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON V_ROAD_CLOSURES_STATE, V_ANNOUNCEMENT_FEED,
     V_SCHEDULE_DETAIL, V_PREMISES_AFFECTED FROM anon, authenticated;

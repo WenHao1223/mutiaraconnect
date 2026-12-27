@@ -26,6 +26,7 @@ import { loadAllPremises, readAllPremises } from "@/lib/admin/users";
 import { announcementUrl } from "@/lib/announcementLinks";
 import { useAuth } from "@/lib/auth/auth";
 import { getStationAreas, loadLrtData } from "@/lib/lrt/stations";
+import { AFFECTED_RADIUS_KM, isWithinRadius } from "@/lib/maps/geo";
 import { PATHS } from "@/routes";
 import type { Announcement } from "@/types/announcement";
 import { tone } from "@/lib/tones";
@@ -193,6 +194,10 @@ export default function NotificationsManager() {
             toast.error("Choose a business, describe the info and pin a location.");
             return;
         }
+        if (!isWithinRadius(premise, noticeLocation, AFFECTED_RADIUS_KM)) {
+            toast.error(`Keep the pin within ${AFFECTED_RADIUS_KM * 1000} m of the chosen business, or its owner won't be notified.`);
+            return;
+        }
         setSharingNotice(true);
         try {
             const now = new Date().toISOString();
@@ -204,12 +209,12 @@ export default function NotificationsManager() {
                     latitude: noticeLocation.latitude,
                     longitude: noticeLocation.longitude,
                     startAt: now,
-                    endAt: notice.until ? new Date(notice.until).toISOString() : now,
+                    endAt: new Date(`${notice.until}T23:59:59+08:00`).toISOString(),
                 },
                 actor,
             );
             // Server-side RPC finds and notifies active premise owners near the pinned location.
-            const notified = await notifyNearbyPremises(accessInfo.id, 300);
+            const notified = await notifyNearbyPremises(accessInfo.id);
             setNotice({ business: "", area: "", affected: "", alternative: "", until: "" });
             setNoticeLocation(null);
             setNotices(readClosures().filter((closure) => closure.kind === "access"));
@@ -496,6 +501,8 @@ export default function NotificationsManager() {
                             <Input
                                 id="notice-until"
                                 type="date"
+                                required
+                                min={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" })}
                                 className="mt-1.5"
                                 value={notice.until}
                                 onChange={(event) => setNotice((current) => ({ ...current, until: event.target.value }))}
