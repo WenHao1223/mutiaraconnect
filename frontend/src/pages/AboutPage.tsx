@@ -76,11 +76,11 @@ export default function AboutPage() {
                     <picture>
                         <source srcSet="/logo-still.png" media="(prefers-reduced-motion: reduce)" />
                         <img
-                            src="/Gemini_Generated_Gif_jbttqzjbttqzjbtt.gif"
+                            src="/logo-motion.gif"
                             alt="MutiaraConnect logo: a train running along the M"
                             width={640}
                             height={360}
-                            className="w-full max-w-[400px] [mask-image:radial-gradient(ellipse_closest-side,black_85%,transparent)]"
+                            className="w-full max-w-100 mask-[radial-gradient(ellipse_closest-side,black_85%,transparent)]"
                         />
                     </picture>
                     <h1 className="-mt-4 text-2xl font-bold tracking-tight text-white sm:text-3xl lg:whitespace-nowrap">
@@ -126,7 +126,7 @@ export default function AboutPage() {
                                         {index > 0 && (
                                             <span
                                                 className={cn(
-                                                    "absolute -top-1.5 left-1/2 h-10 w-1 -translate-x-1/2 transition-colors duration-300 lg:top-1/2 lg:right-1/2 lg:left-[-0.5rem] lg:h-1 lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 motion-reduce:transition-none",
+                                                    "absolute -top-1.5 left-1/2 h-10 w-1 -translate-x-1/2 transition-colors duration-300 lg:top-1/2 lg:right-1/2 lg:-left-2 lg:h-1 lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 motion-reduce:transition-none",
                                                     reached ? "bg-hazard" : "bg-primary",
                                                 )}
                                                 style={delay}
@@ -135,7 +135,7 @@ export default function AboutPage() {
                                         {index < stops.length - 1 && (
                                             <span
                                                 className={cn(
-                                                    "absolute top-[34px] -bottom-1.5 left-1/2 w-1 -translate-x-1/2 transition-colors duration-300 lg:top-1/2 lg:right-[-0.5rem] lg:bottom-auto lg:left-1/2 lg:h-1 lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 motion-reduce:transition-none",
+                                                    "absolute top-8.5 -bottom-1.5 left-1/2 w-1 -translate-x-1/2 transition-colors duration-300 lg:top-1/2 lg:-right-2 lg:bottom-auto lg:left-1/2 lg:h-1 lg:w-auto lg:translate-x-0 lg:-translate-y-1/2 motion-reduce:transition-none",
                                                     index < active ? "bg-hazard" : "bg-primary",
                                                 )}
                                                 style={{ transitionDelay: `${(index + 1) * 60}ms` }}
