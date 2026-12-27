@@ -1,5 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { apiErrorMessage, apiGet, apiPatch, apiPost } from "@/lib/api";
+import {
+    clearLastActivity,
+    IDLE_TIMEOUT_MINUTES,
+    isIdleExpired,
+    readLastActivity,
+    useIdleTimeout,
+    writeLastActivity,
+} from "@/lib/auth/idle";
 import { redirectToMyDigitalId, takeMyDigitalIdPending } from "@/lib/auth/mydigitalid";
 import { getSupabaseErrorMessage, supabase } from "@/lib/supabase";
 import type { AppUser, Gender } from "@/types/user";
@@ -50,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!mountedRef.current) return null;
         if (loaded && loaded.active === false) {
             await supabase.auth.signOut();
+            clearLastActivity();
             setUserState(null);
             return null;
         }
@@ -65,7 +75,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             try {
                 const { data } = await supabase.auth.getSession();
                 if (!active) return;
-                await loadUserById(data.session?.user?.id ?? null);
+                const sessionUserId = data.session?.user?.id ?? null;
+                if (sessionUserId && isIdleExpired(readLastActivity(sessionUserId))) {
+                    // The browser was closed or reloaded after the idle limit elapsed.
+                    await apiPost("/me/session-events", { action: "sign_out" }).catch(() => undefined);
+                    await supabase.auth.signOut();
+                    clearLastActivity();
+                    if (!active || !mountedRef.current) return;
+                    setUserState(null);
+                    toast.warning(
+                        `You were signed out after ${IDLE_TIMEOUT_MINUTES} minutes of inactivity. Please sign in again.`,
+                    );
+                    return;
+                }
+                if (sessionUserId && readLastActivity(sessionUserId) === null) {
+                    writeLastActivity(sessionUserId);
+                }
+                await loadUserById(sessionUserId);
             } finally {
                 if (active) setLoading(false);
             }
@@ -77,6 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             window.setTimeout(() => {
                 if (!mountedRef.current) return;
                 if (!nextUserId) {
+                    clearLastActivity();
                     setUserState(null);
                     setLoading(false);
                     return;
@@ -98,6 +125,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data } = await supabase.auth.getSession();
         return loadUserById(data.session?.user?.id ?? null);
     }, [loadUserById]);
+
+    const signOut = useCallback(async () => {
+        try {
+            if (user?.id) {
+                await apiPost("/me/session-events", { action: "sign_out" });
+            }
+        } catch {
+            // Best-effort audit log before clearing session.
+        }
+        await supabase.auth.signOut();
+        clearLastActivity();
+        if (mountedRef.current) setUserState(null);
+    }, [user]);
+
+    const handleIdleTimeout = useCallback(() => {
+        toast.warning(`You were signed out after ${IDLE_TIMEOUT_MINUTES} minutes of inactivity. Please sign in again.`);
+        void signOut();
+    }, [signOut]);
+
+    useIdleTimeout(user?.id ?? null, handleIdleTimeout);
 
     const value = useMemo<AuthContextValue>(
         () => ({
@@ -151,6 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     await supabase.auth.signOut();
                     throw new AuthError("This account has been deactivated.");
                 }
+                writeLastActivity(verified.user.id);
                 setUserState(profile);
                 await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
                 return pending.returnTo;
@@ -174,6 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                     await supabase.auth.signOut();
                     throw new AuthError("This account has been deactivated.");
                 }
+                writeLastActivity(data.user.id);
                 setUserState(profile);
                 // Record sign-in in AUDIT_LOGS via the API/DB RPC (best effort).
                 await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
@@ -205,7 +254,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 }
                 if (data.session) {
                     const profile = await fetchProfileAndPremises();
-                    if (profile) setUserState(profile);
+                    if (profile) {
+                        writeLastActivity(data.user.id);
+                        setUserState(profile);
+                    }
                     await apiPost("/me/session-events", { action: "sign_in" }).catch(() => undefined);
                 } else {
                     throw new AuthError("Account created. Please verify your email before signing in.");
@@ -251,19 +303,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 await apiPost("/me/password-changed").catch(() => undefined);
             },
 
-            async signOut() {
-                try {
-                    if (user?.id) {
-                        await apiPost("/me/session-events", { action: "sign_out" });
-                    }
-                } catch {
-                    // Best-effort audit log before clearing session.
-                }
-                await supabase.auth.signOut();
-                setUserState(null);
-            },
+            signOut,
         }),
-        [user, loading, refreshUser],
+        [user, loading, refreshUser, signOut],
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
