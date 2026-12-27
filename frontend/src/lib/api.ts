@@ -70,8 +70,9 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
                     ? payload.code
                     : undefined;
 
-            // A saved token the backend no longer accepts blocks even public GETs.
-            // Toast once, drop the dead session locally, and retry GETs as a guest only.
+            // A saved token the backend no longer accepts must not block public GETs or
+            // public POST actions. Toast once, drop the dead session locally, and retry
+            // once as a guest. Protected routes will answer 401 again and stay silent.
             if (attempt === 0 && sendAuth && response.status === 401 && code === "UNAUTHENTICATED" && token) {
                 sessionExpired = true;
                 if (expiredTokenNotified !== token) {
@@ -86,9 +87,7 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
                 }
                 await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
                 token = undefined;
-                if (method === "GET") continue;
-                // The session-expired toast already told the user; avoid duplicate toasts.
-                throw new ApiError("", response.status, code, true);
+                continue;
             }
 
             const silent = sessionExpired && response.status === 401;

@@ -11,8 +11,9 @@ function bearerToken(req: Request): string | null {
 
 /**
  * Resolve optional caller identity once per request. With a Bearer token, the JWT is
- * verified by Supabase Auth and a JWT-scoped Supabase client is attached; without one,
- * the anon client is used so public RLS policies still apply.
+ * verified by Supabase Auth and a JWT-scoped Supabase client is attached; without one
+ * (or when a saved token is expired/revoked), the anon client is used so public routes
+ * and public RLS policies still work. Routes that need a user call requireAuth().
  */
 export async function attachAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
     const token = bearerToken(req);
@@ -24,7 +25,8 @@ export async function attachAuth(req: Request, _res: Response, next: NextFunctio
 
     const { data, error } = await anonSupabase.auth.getUser(token);
     if (error || !data.user) {
-        next(new HttpError(401, "Your session is invalid or has expired. Please sign in again.", "UNAUTHENTICATED"));
+        req.auth = { userId: null, email: null, token: null, db: anonSupabase, tokenRejected: true };
+        next();
         return;
     }
 
@@ -40,6 +42,13 @@ export async function attachAuth(req: Request, _res: Response, next: NextFunctio
 export function requireAuth(req: Request): NonNullable<Request["auth"]> & { userId: string } {
     const auth = req.auth;
     if (!auth || !auth.userId) {
+        if (auth?.tokenRejected) {
+            throw new HttpError(
+                401,
+                "Your session is invalid or has expired. Please sign in again.",
+                "UNAUTHENTICATED",
+            );
+        }
         throw new HttpError(401, "You need to be signed in.", "UNAUTHENTICATED");
     }
     return { ...auth, userId: auth.userId };

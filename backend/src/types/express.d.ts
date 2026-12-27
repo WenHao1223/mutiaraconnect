@@ -5,6 +5,8 @@ export interface AuthContext {
     email: string | null;
     token: string | null;
     db: SupabaseClient;
+    /** True when a supplied Bearer token was rejected (e.g. expired or revoked). */
+    tokenRejected?: boolean;
 }
 
 declare global {
