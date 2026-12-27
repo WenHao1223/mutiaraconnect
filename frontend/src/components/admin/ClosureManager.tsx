@@ -183,7 +183,7 @@ export default function ClosureManager() {
 
     return (
         <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
+            <Card className="min-w-0">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
                         <MapPinned className="size-4" /> Set a temporary road closure
@@ -357,7 +357,7 @@ export default function ClosureManager() {
                 </CardContent>
             </Card>
 
-            <Card className="flex flex-col">
+            <Card className="flex min-w-0 flex-col">
                 <CardHeader>
                     <CardTitle className="text-lg">Closures</CardTitle>
                     <CardDescription>{closures.length} on record</CardDescription>
