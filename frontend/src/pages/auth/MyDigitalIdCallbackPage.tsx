@@ -47,7 +47,7 @@ export default function MyDigitalIdCallbackPage() {
             title="Signing in"
             subtitle="Verifying your identity with MyDigitalID."
             footer={
-                <Link to={PATHS.login} className="font-medium text-primary hover:underline">
+                <Link to={PATHS.login} replace className="font-medium text-primary hover:underline">
                     Back to sign in
                 </Link>
             }
@@ -55,7 +55,7 @@ export default function MyDigitalIdCallbackPage() {
             {error ? (
                 <div className="space-y-4">
                     <FieldError message={error} />
-                    <Link to={PATHS.login} className="text-sm font-medium text-primary hover:underline">
+                    <Link to={PATHS.login} replace className="text-sm font-medium text-primary hover:underline">
                         Try again
                     </Link>
                 </div>

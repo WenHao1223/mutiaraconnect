@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Inbox, MapPin, Phone, Search, Store } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import LocationPicker from "@/components/custom/LocationPicker";
 import MapsLink from "@/components/custom/MapsLink";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";

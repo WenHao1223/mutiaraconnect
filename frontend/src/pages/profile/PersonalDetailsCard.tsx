@@ -1,6 +1,6 @@
 import { Controller, useForm } from "react-hook-form";
 import { ExternalLink, Loader2, Lock, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import FieldError from "@/components/custom/FieldError";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";

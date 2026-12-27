@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, Search } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import CategoryBadge from "@/components/tickets/CategoryBadge";
 import StatusBadge from "@/components/tickets/StatusBadge";
 import TicketSheet from "@/components/admin/TicketSheet";

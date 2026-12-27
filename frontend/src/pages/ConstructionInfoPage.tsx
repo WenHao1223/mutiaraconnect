@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, MapPin, Navigation, Pencil, Search } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import MapsLink from "@/components/custom/MapsLink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

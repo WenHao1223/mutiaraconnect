@@ -1,6 +1,6 @@
 import { useForm } from "react-hook-form";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import FieldError from "@/components/custom/FieldError";
 import PasswordField from "@/components/custom/PasswordField";
 import { Button } from "@/components/ui/button";

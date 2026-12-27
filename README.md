@@ -427,6 +427,35 @@ Storage table:
 | `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary MyDigital ID OAuth state/nonce/redirect data |
 | Cookies | — | The app does not set any cookies |
 
+### Simulating an expired session (manual test)
+
+To verify expired-session handling locally:
+
+1. Sign in, then open the browser DevTools Console.
+2. Replace the saved Supabase access token with an invalid one while keeping `expires_at` in the
+   future so `supabase-js` does not silently refresh it:
+
+```js
+const key = Object.keys(localStorage).find(k => k.startsWith("sb-") && k.endsWith("-auth-token"));
+const s = JSON.parse(localStorage.getItem(key));
+s.access_token = "invalid.token.value";
+s.expires_at = Math.floor(Date.now() / 1000) + 3600; // keep future so supabase-js won't refresh
+localStorage.setItem(key, JSON.stringify(s));
+location.reload();
+```
+
+3. Trigger an authenticated API request (reload a protected page or perform an action).
+
+Expected result:
+
+- The API returns `401 UNAUTHENTICATED`, the saved session is cleared, and the danger-styled toast
+  `Your session is invalid or has expired. Please sign in again.` appears once.
+- Protected pages redirect to `/login`.
+- MyDigitalID sign-in clears the stale local session before the callback exchange and completes
+  normally; `Back to sign in` / `Try again` on a failed callback return to `/login` with local
+  session state cleared.
+- To reset, sign in again or remove the auth key from `localStorage` and reload.
+
 ## Code proof
 
 ### Email/password login, profile load, deactivation check, session audit
