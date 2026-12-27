@@ -100,7 +100,8 @@ Create `frontend/.env` (copied from `.env.example`). Vite only exposes variables
 | --- | --- | --- |
 | `localStorage` | `mutiaraconnect.theme` | Light/dark theme preference, read before first paint by `index.html` and managed in `src/lib/settings/settings.tsx`. |
 | `localStorage` | `sb-<project-ref>-auth-token` (library default, derived from the Supabase URL) | Supabase Auth session (access and refresh tokens), persisted by the Auth-only `@supabase/supabase-js` client. Data calls go through the Node API with this JWT as a Bearer token. |
-| `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary MyDigital ID OAuth state, nonce, redirect URI and return path; removed when the callback completes. |
+| `localStorage` | `mutiaraconnect.auth.last-activity` | `{ userId, at }` timestamp of the last signed-in user activity. Enforces a 30-minute idle timeout across reloads and tabs; cleared on sign-out. |
+| `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary My Digital ID OAuth state, nonce, redirect URI and return path; removed when the callback completes. |
 | Cookies | — | The app does not set any cookies. |
 
 ## Demo accounts
@@ -167,5 +168,8 @@ queries Supabase tables/views, calls RPCs, accesses Storage or invokes Edge Func
 - All data access goes through [`src/lib/api.ts`](src/lib/api.ts) domain endpoints. Do not add direct
   Supabase `.from()`, `.rpc()`, `.storage` or `functions.invoke` calls to the frontend; add or adjust
   a route in the Node API wrapper instead.
+- Signed-in sessions time out after 30 minutes without activity (`src/lib/auth/idle.ts`, wired into
+  `AuthProvider`). Timeout signs out through Supabase, records a `sign_out` audit event, clears the
+  activity timestamp and shows a warning toast; an already-idle restored session is rejected on load.
 
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for branching, commit, and pull request guidelines.

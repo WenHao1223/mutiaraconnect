@@ -368,7 +368,8 @@ convert database rows to camelCase domain DTOs.
 | MyDigital ID SSO | Browser redirects to Keycloak/OIDC; frontend calls `POST /api/auth/mydigitalid/exchange`; the API proxies the Edge Function, which exchanges the code with the client secret, reads `nric`/`nama`, maps the profile and returns magic-link `token_hash`; frontend calls `verifyOtp` | [`mydigitalid.ts`](frontend/src/lib/auth/mydigitalid.ts), [`MyDigitalIdCallbackPage.tsx`](frontend/src/pages/auth/MyDigitalIdCallbackPage.tsx), [`auth.ts`](backend/src/routes/auth.ts), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
 | Demo SSO fallback | Explicit local demo identity page, enabled only by `VITE_MYDIGITALID_DEMO=true` and `MYDIGITALID_DEMO_MODE=true`; uses the same callback, state check, account mapping, and Supabase session flow | [`MyDigitalIdDemoPage.tsx`](frontend/src/pages/auth/MyDigitalIdDemoPage.tsx), [`mydigitalid-auth/index.ts`](database/supabase/functions/mydigitalid-auth/index.ts) |
 | Logout | Logs `sign_out` via `POST /api/me/session-events`, then `supabase.auth.signOut()` and clears local user state | [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
-| Session restore | `getSession()` on load plus `onAuthStateChange` listener refresh the app user via `GET /api/me` | [`auth.tsx`](frontend/src/lib/auth/auth.tsx), [`api.ts`](frontend/src/lib/api.ts) |
+| Idle timeout | After 30 minutes without pointer, keyboard, wheel, touch or scroll activity, the browser logs `sign_out`, calls `supabase.auth.signOut()` (revoking the refresh token), clears local state and shows a warning; activity is shared across reloads and tabs | [`idle.ts`](frontend/src/lib/auth/idle.ts), [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
+| Session restore | `getSession()` on load plus `onAuthStateChange` listener refresh the app user via `GET /api/me`; an expired idle timestamp signs the restored session out before loading the profile | [`auth.tsx`](frontend/src/lib/auth/auth.tsx), [`idle.ts`](frontend/src/lib/auth/idle.ts), [`api.ts`](frontend/src/lib/api.ts) |
 | API request authorization | Every `/api` request attaches `Authorization: Bearer <access_token>`; the API verifies the JWT and forwards it to Supabase so RLS applies | [`api.ts`](frontend/src/lib/api.ts), [`auth.ts`](backend/src/middleware/auth.ts) |
 | Role-based route protection | `RequireRole` redirects guests to `/login` and unauthorized roles to their own dashboard | [`RequireRole.tsx`](frontend/src/components/auth/RequireRole.tsx), [`routes.tsx`](frontend/src/routes.tsx) |
 
@@ -397,6 +398,9 @@ Auth settings in [`database/supabase/config.jsonc`](database/supabase/config.jso
 - `enable_refresh_token_rotation`: `true`
 - `refresh_token_reuse_interval`: `10` seconds
 - `site_url` and `additional_redirect_urls`: allow-list for auth redirects
+- Hosted Supabase `sessions.inactivity_timeout` (`30m`) is documented as a Pro-plan server-side
+  backstop in [`database/supabase/config.jsonc`](database/supabase/config.jsonc); on the free plan
+  the frontend enforces the same 30-minute idle timeout.
 
 ### Session tracking mechanisms
 
@@ -407,6 +411,7 @@ the Supabase client, plus server-side database tracking:
 | --- | --- | --- |
 | Browser session persistence | Supabase Auth client stores the auth session under `localStorage` key `sb-<project-ref>-auth-token` | [`supabase.ts`](frontend/src/lib/supabase.ts), [`frontend/README.md`](frontend/README.md#browser-storage) |
 | Temporary OIDC state | `sessionStorage` key `mutiaraconnect.mydigitalid.pending` holds state, nonce, redirect URI, return path; removed on callback | [`frontend/src/lib/auth/mydigitalid.ts`](frontend/src/lib/auth/mydigitalid.ts) |
+| Browser idle timeout | `localStorage` key `mutiaraconnect.auth.last-activity` stores `{ userId, at }`; listeners record activity (writes throttled to 5 s) and a 15 s check plus visibility/storage events sign out at 30 minutes, including after reloads and across tabs | [`idle.ts`](frontend/src/lib/auth/idle.ts), [`auth.tsx`](frontend/src/lib/auth/auth.tsx) |
 | API request context | API verifies Bearer JWT and creates a per-request Supabase client with that token; userId comes from verified token, never from request body | [`backend/src/middleware/auth.ts`](backend/src/middleware/auth.ts), [`backend/src/lib/supabase.ts`](backend/src/lib/supabase.ts) |
 | Sign-in/sign-out audit | `fn_log_session_event(p_action)` writes `sign_in` or `sign_out` into `AUDIT_LOGS`; only those actions are accepted | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql) |
 | Immediate deactivation | `FN_SET_USER_ACTIVE(false)` sets `IS_ACTIVE=false` and deletes all `auth.sessions` rows for the user; `FN_CURRENT_ROLE()` returns `NULL` for inactive profiles so RLS denies even unexpired JWTs | [`3.1-procedure-auth.sql`](database/supabase/snippets/3-procedures/3.1-procedure-auth.sql) |
@@ -418,6 +423,7 @@ Storage table:
 | --- | --- | --- |
 | `localStorage` | `mutiaraconnect.theme` | Light/dark theme preference |
 | `localStorage` | `sb-<project-ref>-auth-token` | Supabase Auth session (access + refresh tokens) |
+| `localStorage` | `mutiaraconnect.auth.last-activity` | Last signed-in user activity timestamp for the 30-minute idle timeout |
 | `sessionStorage` | `mutiaraconnect.mydigitalid.pending` | Temporary MyDigital ID OAuth state/nonce/redirect data |
 | Cookies | — | The app does not set any cookies |
 
@@ -466,6 +472,34 @@ async signOut() {
     setUserState(null);
 }
 ```
+
+### Inactivity timeout (30 minutes)
+
+```ts
+// frontend/src/lib/auth/idle.ts (excerpt)
+export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
+const checkIdle = () => {
+    if (timedOut) return;
+    if (!isIdleExpired(lastActivity, Date.now())) return;
+    timedOut = true;
+    clearLastActivity();
+    onTimeoutRef.current();
+};
+```
+
+```ts
+// frontend/src/lib/auth/auth.tsx (excerpt)
+const handleIdleTimeout = useCallback(() => {
+    toast.warning(`You were signed out after ${IDLE_TIMEOUT_MINUTES} minutes of inactivity. Please sign in again.`);
+    void signOut();
+}, [signOut]);
+
+useIdleTimeout(user?.id ?? null, handleIdleTimeout);
+```
+
+Full files: [`idle.ts`](frontend/src/lib/auth/idle.ts), [`auth.tsx`](frontend/src/lib/auth/auth.tsx). Unit tests:
+[`idle.test.ts`](frontend/src/lib/auth/idle.test.ts).
 
 ### MyDigital ID callback to Supabase session
 

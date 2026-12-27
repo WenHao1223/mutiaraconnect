@@ -121,7 +121,7 @@ Public ids use readable prefixed forms (`FB-1`, `RC-1`, `AN-1`, `CS-1`, `st-komt
 | Append-only audit trail written by triggers and definer functions | `AUDIT_LOGS`, `FN_WRITE_AUDIT` |
 | Password policy and token rotation | `supabase/config.jsonc` (min 8, mixed case + digit, refresh-token rotation) |
 
-Session timeout: set `inactivity_timeout` in the dashboard (Authentication > Sessions, Pro plan) or enforce an idle timer in the frontend. The database side (immediate sign-out on deactivation, `FN_LOG_SESSION_EVENT` for sign-in / sign-out audit) is already here.
+Session timeout: the frontend enforces a 30-minute inactivity timeout (`frontend/src/lib/auth/idle.ts`), signing out through Supabase and logging `sign_out` via `FN_LOG_SESSION_EVENT`; on a Pro plan also set `inactivity_timeout` = `30m` in Authentication > Sessions as a server-side backstop. Deactivation still invalidates all sessions immediately.
 
 Known limits to mention honestly: per-IP rate limiting is not in the database (use Supabase / Vercel limits); the guest cap is global per hour; signing in by IC number is not offered, because looking up an email by IC would let anyone test which ICs are registered.
 
