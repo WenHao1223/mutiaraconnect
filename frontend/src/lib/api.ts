@@ -22,46 +22,61 @@ type ApiRequestOptions = {
 
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
     const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (options.body !== undefined) headers["Content-Type"] = "application/json";
+    let token = data.session?.access_token;
+    const method = options.method ?? "GET";
+    // Public auth endpoints must not inherit a stale saved session token.
+    const sendAuth = !path.startsWith("/auth/");
 
-    let response: Response;
-    try {
-        response = await fetch(`${API_BASE}${path}`, {
-            method: options.method ?? "GET",
-            headers,
-            body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-        });
-    } catch {
-        throw new ApiError("Could not reach the server. Check that the API is running and try again.", 0, "NETWORK_ERROR");
-    }
+    for (let attempt = 0; ; attempt++) {
+        const headers: Record<string, string> = {};
+        if (token && sendAuth) headers.Authorization = `Bearer ${token}`;
+        if (options.body !== undefined) headers["Content-Type"] = "application/json";
 
-    let payload: unknown = null;
-    const text = await response.text();
-    if (text) {
+        let response: Response;
         try {
-            payload = JSON.parse(text);
+            response = await fetch(`${API_BASE}${path}`, {
+                method,
+                headers,
+                body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+            });
         } catch {
-            payload = null;
+            throw new ApiError("Could not reach the server. Check that the API is running and try again.", 0, "NETWORK_ERROR");
         }
-    }
 
-    if (!response.ok) {
-        const message =
-            payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
-                ? payload.error
-                : "Something went wrong. Please try again.";
-        const code =
-            payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
-                ? payload.code
-                : undefined;
-        throw new ApiError(message, response.status, code);
-    }
+        let payload: unknown = null;
+        const text = await response.text();
+        if (text) {
+            try {
+                payload = JSON.parse(text);
+            } catch {
+                payload = null;
+            }
+        }
 
-    if (response.status === 204) return undefined as T;
-    return payload as T;
+        if (!response.ok) {
+            const message =
+                payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+                    ? payload.error
+                    : "Something went wrong. Please try again.";
+            const code =
+                payload && typeof payload === "object" && "code" in payload && typeof payload.code === "string"
+                    ? payload.code
+                    : undefined;
+
+            // A saved token the backend no longer accepts blocks even public GETs.
+            // Drop the dead session locally; retry loading GETs as a guest only.
+            if (attempt === 0 && response.status === 401 && code === "UNAUTHENTICATED" && token) {
+                await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+                token = undefined;
+                if (method === "GET") continue;
+            }
+
+            throw new ApiError(message, response.status, code);
+        }
+
+        if (response.status === 204) return undefined as T;
+        return payload as T;
+    }
 }
 
 export function apiGet<T>(path: string): Promise<T> {

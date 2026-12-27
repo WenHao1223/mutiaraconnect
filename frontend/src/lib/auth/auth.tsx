@@ -58,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const loaded = await fetchProfileAndPremises();
         if (!mountedRef.current) return null;
         if (loaded && loaded.active === false) {
-            await supabase.auth.signOut();
+            await supabase.auth.signOut({ scope: "local" });
             clearLastActivity();
             setUserState(null);
             return null;
@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (sessionUserId && isIdleExpired(readLastActivity(sessionUserId))) {
                     // The browser was closed or reloaded after the idle limit elapsed.
                     await apiPost("/me/session-events", { action: "sign_out" }).catch(() => undefined);
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                     clearLastActivity();
                     if (!active || !mountedRef.current) return;
                     setUserState(null);
@@ -134,7 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch {
             // Best-effort audit log before clearing session.
         }
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         clearLastActivity();
         if (mountedRef.current) setUserState(null);
     }, [user]);
@@ -191,11 +191,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
                 const profile = await fetchProfileAndPremises();
                 if (!profile) {
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                     throw new AuthError("Could not load your account profile. Please try again.");
                 }
                 if (profile.active === false) {
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                     throw new AuthError("This account has been deactivated.");
                 }
                 writeLastActivity(verified.user.id);
@@ -215,11 +215,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 }
                 const profile = await fetchProfileAndPremises();
                 if (!profile) {
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                     throw new AuthError("Could not load your account profile. Please try again.");
                 }
                 if (profile.active === false) {
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                     throw new AuthError("This account has been deactivated.");
                 }
                 writeLastActivity(data.user.id);
