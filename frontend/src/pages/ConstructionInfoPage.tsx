@@ -168,7 +168,7 @@ export default function ConstructionInfoPage() {
                         ) : (
                             <ul className="grid gap-3 sm:grid-cols-2">
                                 {shownStations.map((station) => (
-                                    <li key={station.id}>
+                                    <li key={station.id} className="min-w-0">
                                         <button
                                             type="button"
                                             onClick={() => selectStation(station)}
